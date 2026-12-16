@@ -7,7 +7,7 @@ pkgdesc="Quick Share (Nearby Share) client with CLI, TUI and GUI, Dolphin menu a
 arch=('x86_64')
 url="https://github.com/aarmn/quickie"
 license=('MIT OR Apache-2.0')
-depends=('gcc-libs' 'glibc' 'dbus' 'fontconfig' 'freetype2' 'libxkbcommon' 'libxkbcommon-x11'
+depends=('gcc-libs' 'glibc' 'dbus' 'hicolor-icon-theme' 'fontconfig' 'freetype2' 'libxkbcommon' 'libxkbcommon-x11'
          'wayland' 'vulkan-icd-loader' 'libx11' 'libxcb')
 optdepends=('bluez: BLE wake-up so Android phones appear faster'
             'xdg-desktop-portal: native file pickers'
@@ -15,7 +15,7 @@ optdepends=('bluez: BLE wake-up so Android phones appear faster'
 provides=("$_pkgname")
 conflicts=("$_pkgname")
 source_x86_64=("$url/releases/download/v$pkgver/$_pkgname-v$pkgver-x86_64-unknown-linux-gnu.tar.gz")
-sha256sums_x86_64=('SKIP')
+sha256sums_x86_64=('1996890e753bfd48f98ec990224406e662210471f86faf175d4c4de475163141')
 
 package() {
   cd "$_pkgname-v$pkgver-x86_64-unknown-linux-gnu"
