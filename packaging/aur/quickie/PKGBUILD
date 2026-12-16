@@ -9,6 +9,8 @@ license=('MIT OR Apache-2.0')
 depends=('gcc-libs' 'glibc' 'dbus' 'hicolor-icon-theme' 'fontconfig' 'freetype2' 'libxkbcommon' 'libxkbcommon-x11'
          'wayland' 'vulkan-icd-loader' 'libx11' 'libxcb')
 makedepends=('cargo' 'pkgconf')
+# makepkg's LTO drops wayland-backend's C trampoline at link time.
+options=('!lto')
 optdepends=('bluez: BLE wake-up so Android phones appear faster'
             'xdg-desktop-portal: native file pickers'
             'dolphin: "Send with Quick Share" context menu')

@@ -23,6 +23,7 @@ pkgbase = quickie
 	optdepends = bluez: BLE wake-up so Android phones appear faster
 	optdepends = xdg-desktop-portal: native file pickers
 	optdepends = dolphin: "Send with Quick Share" context menu
+	options = !lto
 	source = quickie-0.1.0.tar.gz::https://github.com/aarmn/quickie/archive/refs/tags/v0.1.0.tar.gz
 	sha256sums = b0c0c7a36454255307614208edd0b38281de432969ed51dcb03db2919a9243d0
 
