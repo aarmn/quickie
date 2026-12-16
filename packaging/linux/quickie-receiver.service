@@ -1,0 +1,12 @@
+[Unit]
+Description=Quickie Quick Share receiver
+After=network-online.target graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/quickie receive --notify
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

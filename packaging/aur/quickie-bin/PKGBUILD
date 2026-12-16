@@ -1,0 +1,31 @@
+# Maintainer: aarmn <https://github.com/aarmn>
+pkgname=quickie-bin
+_pkgname=quickie
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Quick Share (Nearby Share) client with CLI, TUI and GUI, Dolphin menu and tray (prebuilt)"
+arch=('x86_64')
+url="https://github.com/aarmn/quickie"
+license=('MIT OR Apache-2.0')
+depends=('gcc-libs' 'glibc' 'dbus' 'fontconfig' 'freetype2' 'libxkbcommon' 'libxkbcommon-x11'
+         'wayland' 'vulkan-icd-loader' 'libx11' 'libxcb')
+optdepends=('bluez: BLE wake-up so Android phones appear faster'
+            'xdg-desktop-portal: native file pickers'
+            'dolphin: "Send with Quick Share" context menu')
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+source_x86_64=("$url/releases/download/v$pkgver/$_pkgname-v$pkgver-x86_64-unknown-linux-gnu.tar.gz")
+sha256sums_x86_64=('SKIP')
+
+package() {
+  cd "$_pkgname-v$pkgver-x86_64-unknown-linux-gnu"
+  install -Dm755 quickie "$pkgdir/usr/bin/quickie"
+  install -Dm644 share/applications/quickie.desktop -t "$pkgdir/usr/share/applications/"
+  install -Dm644 share/kio/servicemenus/quickie-send.desktop -t "$pkgdir/usr/share/kio/servicemenus/"
+  install -Dm644 share/systemd/user/quickie-receiver.service -t "$pkgdir/usr/lib/systemd/user/"
+  install -Dm644 share/icons/hicolor/scalable/apps/quickie.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  install -Dm644 completions/quickie.bash "$pkgdir/usr/share/bash-completion/completions/quickie"
+  install -Dm644 completions/_quickie -t "$pkgdir/usr/share/zsh/site-functions/"
+  install -Dm644 completions/quickie.fish -t "$pkgdir/usr/share/fish/vendor_completions.d/"
+  install -Dm644 LICENSE-MIT LICENSE-APACHE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

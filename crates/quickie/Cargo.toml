@@ -1,0 +1,37 @@
+[package]
+name = "quickie"
+description = "Quick Share compatible client: CLI, TUI and GUI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["gui", "tui", "ble", "tray"]
+gui = ["dep:gpui-kit"]
+tui = ["dep:ratatui"]
+# System tray (StatusNotifierItem; Linux only, ignored elsewhere).
+tray = ["dep:ksni", "dep:png"]
+# Linux only (BlueZ); ignored on other platforms.
+ble = ["quickie-core/ble"]
+
+[dependencies]
+quickie-core = { path = "../quickie-core" }
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+clap_complete = "4"
+dirs = "6"
+indicatif = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+ratatui = { version = "0.30", optional = true }
+
+gpui-kit = { version = "1", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = "4"
+ksni = { version = "0.3", optional = true, default-features = false, features = ["tokio"] }
+png = { version = "0.18", optional = true }

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Quickie</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4BF"/>
+      <stop offset="0.55" stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="trail" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#DBEAFE"/>
+      <stop offset="1" stop-color="#BFDBFE"/>
+    </linearGradient>
+  </defs>
+  <!-- app tile -->
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="120" rx="56" fill="#FFFFFF" opacity="0.08"/>
+  <!-- speed trail -->
+  <g stroke="url(#trail)" stroke-linecap="round" fill="none">
+    <path d="M42 188 L96 150" stroke-width="12"/>
+    <path d="M36 148 L74 122" stroke-width="9" opacity="0.8"/>
+    <path d="M78 224 L114 198" stroke-width="9" opacity="0.8"/>
+  </g>
+  <!-- paper plane / arrow heading up-right -->
+  <g transform="translate(142 116) rotate(-35)">
+    <path d="M-62 0 L66 -6 L-50 -46 L-38 -4 Z" fill="#FFFFFF"/>
+    <path d="M-62 0 L66 -6 L-50 40 L-38 2 Z" fill="url(#fold)"/>
+    <path d="M-38 -4 L66 -6 L-38 2 Z" fill="#93C5FD" opacity="0.6"/>
+  </g>
+  <!-- spark -->
+  <path d="M196 170 Q200 186 216 190 Q200 194 196 210 Q192 194 176 190 Q192 186 196 170 Z" fill="#FDE68A"/>
+</svg>

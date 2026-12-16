@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Service
+MimeType=all/all;
+Actions=quickieSend;
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+X-KDE-Priority=TopLevel
+X-KDE-StartupNotify=false
+Icon=quickie
+
+[Desktop Action quickieSend]
+Name=Send with Quick Share
+Name[de]=Mit Quick Share senden
+Name[fr]=Envoyer avec Quick Share
+Name[es]=Enviar con Quick Share
+Icon=quickie
+Exec=quickie gui --send %F

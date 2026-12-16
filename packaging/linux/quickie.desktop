@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Quickie
+GenericName=Quick Share
+Comment=Send and receive files with nearby Android phones and computers
+Exec=quickie gui %F
+Icon=quickie
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+Keywords=quick share;nearby share;android;send;airdrop;
+StartupWMClass=quickie
