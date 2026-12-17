@@ -1,5 +1,6 @@
 //! Desktop integration: Dolphin/KDE service menu, application launcher + icon,
-//! shell completions, and an optional systemd user service for background receiving.
+//! shell completions, an optional systemd user service for background receiving,
+//! and registering `quickie mcp` with Claude Code.
 //!
 //! Everything installs into per-user XDG locations; distro packages ship the
 //! same files system-wide instead (see `packaging/`).
@@ -24,6 +25,8 @@ pub enum IntegrateCmd {
     Tray(Opts),
     /// systemd user service that receives in the background (with notification prompts).
     Service(Opts),
+    /// Register `quickie mcp` with Claude Code so it can use Quickie as a tool.
+    Mcp(Opts),
     /// Dolphin menu, launcher and completions (with --remove: everything).
     All(Opts),
     /// Show which integrations are installed.
@@ -45,10 +48,18 @@ pub enum Part {
     Completions,
     Tray,
     Service,
+    Mcp,
 }
 
 impl Part {
-    pub const ALL: [Part; 5] = [Part::Dolphin, Part::Launcher, Part::Completions, Part::Tray, Part::Service];
+    pub const ALL: [Part; 6] = [
+        Part::Dolphin,
+        Part::Launcher,
+        Part::Completions,
+        Part::Tray,
+        Part::Service,
+        Part::Mcp,
+    ];
 
     /// Whether this integration makes sense on the current platform.
     pub fn available(self) -> bool {
@@ -57,6 +68,7 @@ impl Part {
             Part::Tray => cfg!(all(target_os = "linux", feature = "tray")),
             Part::Launcher => cfg!(all(unix, not(target_os = "macos"))),
             Part::Completions => true,
+            Part::Mcp => claude_cli().is_some(),
         }
     }
 
@@ -67,6 +79,7 @@ impl Part {
             Part::Completions => "Tab completion for bash, zsh and fish",
             Part::Tray => "Tray icon at login; receives in the background",
             Part::Service => "Headless background receiver (systemd), answer via notifications",
+            Part::Mcp => "Let Claude Code use Quickie as a tool (quickie mcp)",
         }
     }
 
@@ -77,6 +90,22 @@ impl Part {
             Part::Completions => "shell completions",
             Part::Tray => "tray at login",
             Part::Service => "background service",
+            Part::Mcp => "MCP (Claude Code)",
+        }
+    }
+
+    /// Why `available()` is false, for error messages.
+    fn unavailable_message(self) -> String {
+        match self {
+            Part::Mcp => format!(
+                "the `claude` command (Claude Code) was not found on PATH.\n\
+                 For other MCP clients, add this to their configuration:\n{}",
+                mcp_config_snippet(&exe().unwrap_or_else(|_| "quickie".into()))
+            ),
+            _ => format!(
+                "the {} integration is not available on this platform",
+                self.title()
+            ),
         }
     }
 }
@@ -95,10 +124,18 @@ fn exe() -> Result<String> {
 
 /// Quote an argument for a desktop-entry / systemd Exec line.
 fn quote(s: &str) -> String {
-    if s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c)) {
+    if s.chars()
+        .all(|c| c.is_ascii_alphanumeric() || "/._-+".contains(c))
+    {
         s.to_owned()
     } else {
-        format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$"))
+        format!(
+            "\"{}\"",
+            s.replace('\\', "\\\\")
+                .replace('"', "\\\"")
+                .replace('`', "\\`")
+                .replace('$', "\\$")
+        )
     }
 }
 
@@ -182,33 +219,172 @@ pub fn completion_script(shell: Shell) -> Vec<u8> {
     out
 }
 
+/// Generic MCP client configuration (Claude Desktop, Cursor, …) for `quickie mcp`.
+pub fn mcp_config_snippet(exe: &str) -> String {
+    let v = serde_json::json!({"mcpServers": {"quickie": {"command": exe, "args": ["mcp"]}}});
+    serde_json::to_string_pretty(&v).expect("serializable")
+}
+
+/// Arguments for `claude` that register the MCP server for this user.
+fn claude_add_args(exe: &str) -> Vec<String> {
+    ["mcp", "add", "--scope", "user", "quickie", "--", exe, "mcp"]
+        .map(str::to_owned)
+        .to_vec()
+}
+
+/// The `claude` executable, if it's on PATH (looked up once).
+fn claude_cli() -> Option<&'static PathBuf> {
+    static CLAUDE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    CLAUDE
+        .get_or_init(|| {
+            let names: &[&str] = if cfg!(windows) {
+                &["claude.exe", "claude.cmd", "claude"]
+            } else {
+                &["claude"]
+            };
+            std::env::split_paths(&std::env::var_os("PATH")?)
+                .flat_map(|dir| names.iter().map(move |n| dir.join(n)))
+                .find(|p| p.is_file())
+        })
+        .as_ref()
+}
+
+/// Claude Code's user config, where `--scope user` MCP servers live.
+fn claude_config_path() -> Option<PathBuf> {
+    match std::env::var_os("CLAUDE_CONFIG_DIR") {
+        Some(dir) if !dir.is_empty() => Some(PathBuf::from(dir).join(".claude.json")),
+        _ => dirs::home_dir().map(|h| h.join(".claude.json")),
+    }
+}
+
+/// Whether `mcpServers.quickie` is in Claude Code's user config. Reading the
+/// file is much cheaper than `claude mcp get`, and the result is cached by
+/// mtime and size because the GUI/TUI call this while rendering.
+fn claude_has_quickie() -> bool {
+    type Cache = Option<(PathBuf, std::time::SystemTime, u64, bool)>;
+    static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(None);
+    let Some(path) = claude_config_path() else {
+        return false;
+    };
+    let Ok(meta) = std::fs::metadata(&path) else {
+        return false;
+    };
+    let Ok(mtime) = meta.modified() else {
+        return false;
+    };
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((p, t, len, found)) = cache.as_ref()
+        && *p == path
+        && *t == mtime
+        && *len == meta.len()
+    {
+        return *found;
+    }
+    let found = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v.get("mcpServers").and_then(|m| m.get("quickie")).is_some());
+    *cache = Some((path, mtime, meta.len(), found));
+    found
+}
+
+/// Run `claude` with `args`, capturing its output (it must not reach the TUI's terminal).
+fn run_claude(args: &[String]) -> Result<()> {
+    let claude = claude_cli().context("the `claude` command (Claude Code) is not on PATH")?;
+    let out = std::process::Command::new(claude)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .context("running claude")?;
+    if !out.status.success() {
+        let msg = String::from_utf8_lossy(&out.stderr);
+        let msg = if msg.trim().is_empty() {
+            String::from_utf8_lossy(&out.stdout)
+        } else {
+            msg
+        };
+        anyhow::bail!("`claude {}` failed: {}", args.join(" "), msg.trim());
+    }
+    Ok(())
+}
+
 fn targets(part: Part) -> Result<Vec<Target>> {
     let exe = quote(&exe()?);
     let data = dirs::data_dir().context("no XDG data directory")?;
     let config = dirs::config_dir().context("no XDG config directory")?;
-    let t = |path: PathBuf, contents: Vec<u8>, executable| Target { path, contents, executable };
+    let t = |path: PathBuf, contents: Vec<u8>, executable| Target {
+        path,
+        contents,
+        executable,
+    };
     Ok(match part {
         // KF6 location, plus the KF5 one for older Plasma. KF ≥ 5.85 ignores
         // non-executable user service menus.
         Part::Dolphin => vec![
-            t(data.join("kio/servicemenus/quickie-send.desktop"), service_menu(&exe).into(), true),
-            t(data.join("kservices5/ServiceMenus/quickie-send.desktop"), service_menu(&exe).into(), true),
-            t(data.join("icons/hicolor/scalable/apps/quickie.svg"), ICON_SVG.into(), false),
+            t(
+                data.join("kio/servicemenus/quickie-send.desktop"),
+                service_menu(&exe).into(),
+                true,
+            ),
+            t(
+                data.join("kservices5/ServiceMenus/quickie-send.desktop"),
+                service_menu(&exe).into(),
+                true,
+            ),
+            t(
+                data.join("icons/hicolor/scalable/apps/quickie.svg"),
+                ICON_SVG.into(),
+                false,
+            ),
         ],
         Part::Launcher => vec![
-            t(data.join("applications/quickie.desktop"), launcher(&exe).into(), false),
-            t(data.join("icons/hicolor/scalable/apps/quickie.svg"), ICON_SVG.into(), false),
+            t(
+                data.join("applications/quickie.desktop"),
+                launcher(&exe).into(),
+                false,
+            ),
+            t(
+                data.join("icons/hicolor/scalable/apps/quickie.svg"),
+                ICON_SVG.into(),
+                false,
+            ),
         ],
         Part::Completions => vec![
-            t(data.join("bash-completion/completions/quickie"), completion_script(Shell::Bash), false),
-            t(data.join("zsh/site-functions/_quickie"), completion_script(Shell::Zsh), false),
-            t(config.join("fish/completions/quickie.fish"), completion_script(Shell::Fish), false),
+            t(
+                data.join("bash-completion/completions/quickie"),
+                completion_script(Shell::Bash),
+                false,
+            ),
+            t(
+                data.join("zsh/site-functions/_quickie"),
+                completion_script(Shell::Zsh),
+                false,
+            ),
+            t(
+                config.join("fish/completions/quickie.fish"),
+                completion_script(Shell::Fish),
+                false,
+            ),
         ],
         Part::Tray => vec![
-            t(config.join("autostart/quickie-tray.desktop"), tray_autostart(&exe).into(), false),
-            t(data.join("icons/hicolor/scalable/apps/quickie.svg"), ICON_SVG.into(), false),
+            t(
+                config.join("autostart/quickie-tray.desktop"),
+                tray_autostart(&exe).into(),
+                false,
+            ),
+            t(
+                data.join("icons/hicolor/scalable/apps/quickie.svg"),
+                ICON_SVG.into(),
+                false,
+            ),
         ],
-        Part::Service => vec![t(config.join("systemd/user/quickie-receiver.service"), systemd_unit(&exe).into(), false)],
+        Part::Service => vec![t(
+            config.join("systemd/user/quickie-receiver.service"),
+            systemd_unit(&exe).into(),
+            false,
+        )],
+        // Registered through the `claude` CLI, no files of our own.
+        Part::Mcp => vec![],
     })
 }
 
@@ -224,11 +400,29 @@ fn run_quiet(cmd: &str, args: &[&str]) -> bool {
 /// Install one integration; returns human-readable progress lines.
 pub fn install(part: Part) -> Result<Vec<String>> {
     let mut log = Vec::new();
+    if part == Part::Mcp {
+        if !part.available() {
+            anyhow::bail!(part.unavailable_message());
+        }
+        let exe = exe()?;
+        // Re-register so a moved binary is picked up.
+        if is_installed(part) {
+            run_claude(&["mcp", "remove", "--scope", "user", "quickie"].map(str::to_owned))?;
+        }
+        run_claude(&claude_add_args(&exe))?;
+        log.push(format!(
+            "✔ claude mcp add --scope user quickie -- {exe} mcp"
+        ));
+        log.push("Restart Claude Code to load it. Other MCP clients can use:".into());
+        log.extend(mcp_config_snippet(&exe).lines().map(str::to_owned));
+        return Ok(log);
+    }
     for t in targets(part)? {
         if let Some(dir) = t.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(&t.path, &t.contents).with_context(|| format!("writing {}", t.path.display()))?;
+        std::fs::write(&t.path, &t.contents)
+            .with_context(|| format!("writing {}", t.path.display()))?;
         #[cfg(unix)]
         if t.executable {
             use std::os::unix::fs::PermissionsExt;
@@ -241,8 +435,14 @@ pub fn install(part: Part) -> Result<Vec<String>> {
             // Not strictly needed (Plasma rescans), but makes changes show up immediately.
             let _ = run_quiet("kbuildsycoca6", &[]) || run_quiet("kbuildsycoca5", &[]);
             if let Some(d) = dirs::data_dir() {
-                let _ = run_quiet("update-desktop-database", &[&d.join("applications").display().to_string()]);
-                let _ = run_quiet("gtk-update-icon-cache", &["-q", &d.join("icons/hicolor").display().to_string()]);
+                let _ = run_quiet(
+                    "update-desktop-database",
+                    &[&d.join("applications").display().to_string()],
+                );
+                let _ = run_quiet(
+                    "gtk-update-icon-cache",
+                    &["-q", &d.join("icons/hicolor").display().to_string()],
+                );
             }
         }
         Part::Tray => {
@@ -260,15 +460,24 @@ pub fn install(part: Part) -> Result<Vec<String>> {
             }
         }
         Part::Completions => {
-            log.push("zsh: make sure ~/.local/share/zsh/site-functions is in $fpath (before compinit)".into());
+            log.push(
+                "zsh: make sure ~/.local/share/zsh/site-functions is in $fpath (before compinit)"
+                    .into(),
+            );
         }
+        Part::Mcp => {}
         Part::Service => {
             if run_quiet("systemctl", &["--user", "daemon-reload"])
-                && run_quiet("systemctl", &["--user", "enable", "--now", "quickie-receiver.service"])
+                && run_quiet(
+                    "systemctl",
+                    &["--user", "enable", "--now", "quickie-receiver.service"],
+                )
             {
                 log.push("✔ enabled (systemctl --user status quickie-receiver)".into());
             } else {
-                anyhow::bail!("could not enable the service; run: systemctl --user enable --now quickie-receiver");
+                anyhow::bail!(
+                    "could not enable the service; run: systemctl --user enable --now quickie-receiver"
+                );
             }
         }
     }
@@ -278,13 +487,25 @@ pub fn install(part: Part) -> Result<Vec<String>> {
 /// Remove one integration; returns human-readable progress lines.
 pub fn remove(part: Part) -> Result<Vec<String>> {
     let mut log = Vec::new();
+    if part == Part::Mcp {
+        if is_installed(part) {
+            run_claude(&["mcp", "remove", "--scope", "user", "quickie"].map(str::to_owned))?;
+            log.push("✘ claude mcp remove --scope user quickie".into());
+        }
+        return Ok(log);
+    }
     if part == Part::Service {
-        let _ = run_quiet("systemctl", &["--user", "disable", "--now", "quickie-receiver.service"]);
+        let _ = run_quiet(
+            "systemctl",
+            &["--user", "disable", "--now", "quickie-receiver.service"],
+        );
     }
     // Keep the shared icon while another part still uses it.
     let icon_shared = |p: &PathBuf| {
         p.extension().is_some_and(|e| e == "svg")
-            && [Part::Dolphin, Part::Launcher, Part::Tray].iter().any(|o| *o != part && is_installed(*o))
+            && [Part::Dolphin, Part::Launcher, Part::Tray]
+                .iter()
+                .any(|o| *o != part && is_installed(*o))
     };
     for t in targets(part)? {
         if icon_shared(&t.path) {
@@ -303,6 +524,9 @@ pub fn remove(part: Part) -> Result<Vec<String>> {
 }
 
 pub fn is_installed(part: Part) -> bool {
+    if part == Part::Mcp {
+        return claude_has_quickie();
+    }
     targets(part).is_ok_and(|ts| ts.first().is_some_and(|t| t.path.exists()))
 }
 
@@ -310,7 +534,11 @@ pub fn run(cmd: IntegrateCmd) -> Result<()> {
     let (parts, opts): (Vec<Part>, Opts) = match cmd {
         IntegrateCmd::Status => {
             for p in Part::ALL.into_iter().filter(|p| p.available()) {
-                let mark = if is_installed(p) { "✔ installed" } else { "· not installed" };
+                let mark = if is_installed(p) {
+                    "✔ installed"
+                } else {
+                    "· not installed"
+                };
                 println!("{:<20} {mark}", p.title());
             }
             return Ok(());
@@ -320,19 +548,37 @@ pub fn run(cmd: IntegrateCmd) -> Result<()> {
         IntegrateCmd::Completions(o) => (vec![Part::Completions], o),
         IntegrateCmd::Tray(o) => (vec![Part::Tray], o),
         IntegrateCmd::Service(o) => (vec![Part::Service], o),
-        IntegrateCmd::All(o) if o.remove => {
-            (Part::ALL.into_iter().rev().filter(|p| p.available()).collect(), o)
-        }
-        IntegrateCmd::All(o) => {
-            (Part::ALL.into_iter().filter(|p| p.available() && *p != Part::Service && *p != Part::Tray).collect(), o)
-        }
+        IntegrateCmd::Mcp(o) => (vec![Part::Mcp], o),
+        IntegrateCmd::All(o) if o.remove => (
+            Part::ALL
+                .into_iter()
+                .rev()
+                .filter(|p| p.available())
+                .collect(),
+            o,
+        ),
+        IntegrateCmd::All(o) => (
+            Part::ALL
+                .into_iter()
+                .filter(|p| p.available() && !matches!(p, Part::Service | Part::Tray | Part::Mcp))
+                .collect(),
+            o,
+        ),
     };
     for part in parts {
         if !part.available() {
-            anyhow::bail!("the {} integration is not available on this platform", part.title());
+            anyhow::bail!(part.unavailable_message());
         }
-        println!("{}{}:", if opts.remove { "Removing " } else { "" }, part.title());
-        let log = if opts.remove { remove(part)? } else { install(part)? };
+        println!(
+            "{}{}:",
+            if opts.remove { "Removing " } else { "" },
+            part.title()
+        );
+        let log = if opts.remove {
+            remove(part)?
+        } else {
+            install(part)?
+        };
         for line in log {
             println!("  {line}");
         }
@@ -355,9 +601,29 @@ mod tests {
     }
 
     #[test]
+    fn mcp_registration() {
+        assert_eq!(
+            claude_add_args("/opt/my quickie/quickie").join(" "),
+            "mcp add --scope user quickie -- /opt/my quickie/quickie mcp"
+        );
+        let v: serde_json::Value =
+            serde_json::from_str(&mcp_config_snippet("/usr/bin/quickie")).unwrap();
+        assert_eq!(v["mcpServers"]["quickie"]["command"], "/usr/bin/quickie");
+        assert_eq!(v["mcpServers"]["quickie"]["args"][0], "mcp");
+        assert!(!Part::ALL.is_empty() && Part::ALL.contains(&Part::Mcp));
+    }
+
+    #[test]
     fn completions_cover_subcommands() {
         let fish = String::from_utf8(completion_script(Shell::Fish)).unwrap();
-        for word in ["send", "receive", "integrate", "dolphin", "completions"] {
+        for word in [
+            "send",
+            "receive",
+            "integrate",
+            "dolphin",
+            "completions",
+            "mcp",
+        ] {
             assert!(fish.contains(word), "fish completion lacks {word}");
         }
     }

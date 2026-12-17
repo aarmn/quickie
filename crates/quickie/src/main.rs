@@ -4,6 +4,7 @@
 mod backend;
 mod cli;
 mod integrate;
+mod mcp;
 #[cfg_attr(not(any(feature = "gui", feature = "tui")), allow(dead_code))]
 mod model;
 mod settings;
@@ -26,7 +27,11 @@ use clap::{Parser, Subcommand};
 use crate::settings::Settings;
 
 #[derive(Parser)]
-#[command(name = "quickie", version, about = "Send and receive files with Quick Share (Android, Windows, ChromeOS, Linux)")]
+#[command(
+    name = "quickie",
+    version,
+    about = "Send and receive files with Quick Share (Android, Windows, ChromeOS, Linux)"
+)]
 pub(crate) struct Args {
     /// Name other devices see (default: hostname; saved in settings with `config`).
     #[arg(long, global = true, env = "QUICKIE_NAME")]
@@ -110,6 +115,8 @@ enum Cmd {
     /// Live in the system tray and receive in the background (Linux).
     #[cfg(all(feature = "tray", target_os = "linux"))]
     Tray,
+    /// Run an MCP server on stdin/stdout for AI agents.
+    Mcp,
     /// Show or change settings.
     Config {
         #[arg(long)]
@@ -145,12 +152,18 @@ fn init_logging(verbose: u8) {
         1 => "info,quickie=debug,quickie_core=debug",
         _ => "debug",
     };
-    let filter = tracing_subscriber::EnvFilter::try_from_env("QUICKIE_LOG").unwrap_or_else(|_| default.into());
-    let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).try_init();
+    let filter = tracing_subscriber::EnvFilter::try_from_env("QUICKIE_LOG")
+        .unwrap_or_else(|_| default.into());
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .try_init();
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime> {
-    Ok(tokio::runtime::Builder::new_multi_thread().enable_all().build()?)
+    Ok(tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?)
 }
 
 #[cfg(feature = "gui")]
@@ -173,7 +186,11 @@ fn main() -> Result<()> {
     let command = match args.command {
         Some(c) => c,
         #[cfg(feature = "gui")]
-        None if has_display() => Cmd::Gui { send: vec![], settings: false, paths: vec![] },
+        None if has_display() => Cmd::Gui {
+            send: vec![],
+            settings: false,
+            paths: vec![],
+        },
         #[cfg(feature = "tui")]
         None => Cmd::Tui { paths: vec![] },
         #[cfg(not(feature = "tui"))]
@@ -185,27 +202,66 @@ fn main() -> Result<()> {
     };
 
     match command {
-        Cmd::Send { paths, text, url, to, addr, wait } => runtime()?.block_on(cli::send(
+        Cmd::Send {
+            paths,
+            text,
+            url,
+            to,
+            addr,
+            wait,
+        } => runtime()?.block_on(cli::send(
             &settings,
-            cli::SendArgs { paths, text, url, to, addr, wait: Duration::from_secs(wait) },
+            cli::SendArgs {
+                paths,
+                text,
+                url,
+                to,
+                addr,
+                wait: Duration::from_secs(wait),
+            },
         )),
-        Cmd::Receive { dir, yes, notify, port, once } => {
-            runtime()?.block_on(cli::receive(&settings, cli::ReceiveArgs { dir, yes, notify, port, once }))
-        }
+        Cmd::Receive {
+            dir,
+            yes,
+            notify,
+            port,
+            once,
+        } => runtime()?.block_on(cli::receive(
+            &settings,
+            cli::ReceiveArgs {
+                dir,
+                yes,
+                notify,
+                port,
+                once,
+            },
+        )),
         #[cfg(all(feature = "tray", target_os = "linux"))]
         Cmd::Tray => runtime()?.block_on(tray::run(settings)),
-        Cmd::Discover { wait, json } => runtime()?.block_on(cli::discover(&settings, Duration::from_secs(wait), json)),
+        Cmd::Discover { wait, json } => {
+            runtime()?.block_on(cli::discover(&settings, Duration::from_secs(wait), json))
+        }
         #[cfg(feature = "tui")]
         Cmd::Tui { paths } => runtime()?.block_on(tui::run(settings, paths)),
         #[cfg(feature = "gui")]
-        Cmd::Gui { mut send, settings: open_settings, paths } => {
+        Cmd::Gui {
+            mut send,
+            settings: open_settings,
+            paths,
+        } => {
             let send_mode = !send.is_empty();
             send.extend(paths);
             let rt = runtime()?;
             gui::run(rt, settings, send, send_mode, open_settings);
             Ok(())
         }
-        Cmd::Config { set_name, set_download_dir, receive_on_start, auto_accept, port } => {
+        Cmd::Config {
+            set_name,
+            set_download_dir,
+            receive_on_start,
+            auto_accept,
+            port,
+        } => {
             let changed = set_name.is_some()
                 || set_download_dir.is_some()
                 || receive_on_start.is_some()
@@ -235,6 +291,7 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&settings)?);
             Ok(())
         }
+        Cmd::Mcp => runtime()?.block_on(mcp::serve(settings)),
         Cmd::Integrate { what } => integrate::run(what),
         Cmd::Completions { shell } => {
             use std::io::Write;

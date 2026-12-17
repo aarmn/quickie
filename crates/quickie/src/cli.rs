@@ -8,8 +8,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use indicatif::{ProgressBar, ProgressStyle};
 use quickie_core::{
-    CancellationToken, Device, Discovery, DiscoveryEvent, IncomingRequest, Payload, ReceiveEvent, ReceiverOptions,
-    SendEvent, TextKind, human_size,
+    CancellationToken, Device, Discovery, DiscoveryEvent, IncomingRequest, Payload, ReceiveEvent,
+    ReceiverOptions, SendEvent, TextKind, human_size,
 };
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout_at};
@@ -62,7 +62,7 @@ fn payload_from(args: &SendArgs) -> Result<Payload> {
     }
 }
 
-fn matches(device: &Device, query: &str) -> bool {
+pub(crate) fn matches(device: &Device, query: &str) -> bool {
     device.endpoint_id == query || device.name.to_lowercase().contains(&query.to_lowercase())
 }
 
@@ -74,7 +74,9 @@ async fn pick_device(settings: &Settings, to: Option<&str>, wait: Duration) -> R
     quickie_core::spawn_ble_wakeup(wake.clone());
     let _stop_wake = wake.drop_guard();
 
-    eprintln!("🔎 Looking for nearby devices… (on Android: open Quick Share, set visibility to Everyone)");
+    eprintln!(
+        "🔎 Looking for nearby devices… (on Android: open Quick Share, set visibility to Everyone)"
+    );
     let deadline = Instant::now() + wait;
     let mut found: Vec<Device> = Vec::new();
     let mut settle: Option<Instant> = None;
@@ -89,7 +91,9 @@ async fn pick_device(settings: &Settings, to: Option<&str>, wait: Duration) -> R
                     // Give the remaining address records a moment to arrive.
                     let mut best = d;
                     let grace = Instant::now() + Duration::from_millis(600);
-                    while let Ok(Some(DiscoveryEvent::Found(more))) = timeout_at(grace, discovery.next()).await {
+                    while let Ok(Some(DiscoveryEvent::Found(more))) =
+                        timeout_at(grace, discovery.next()).await
+                    {
                         if more.endpoint_id == best.endpoint_id {
                             best = more;
                         }
@@ -101,7 +105,9 @@ async fn pick_device(settings: &Settings, to: Option<&str>, wait: Duration) -> R
                 }
                 settle.get_or_insert(Instant::now() + Duration::from_millis(1500));
             }
-            Ok(Some(DiscoveryEvent::Lost { endpoint_id })) => found.retain(|d| d.endpoint_id != endpoint_id),
+            Ok(Some(DiscoveryEvent::Lost { endpoint_id })) => {
+                found.retain(|d| d.endpoint_id != endpoint_id)
+            }
             Ok(None) => break,
             Err(_) => break,
         }
@@ -115,10 +121,18 @@ async fn pick_device(settings: &Settings, to: Option<&str>, wait: Duration) -> R
             wait.as_secs()
         ),
         1 => Ok(found.remove(0)),
-        _ if !std::io::stdin().is_terminal() => bail!("several devices found; choose one with --to"),
+        _ if !std::io::stdin().is_terminal() => {
+            bail!("several devices found; choose one with --to")
+        }
         _ => {
             for (i, d) in found.iter().enumerate() {
-                eprintln!("  [{}] {} {}  ({})", i + 1, d.device_type.icon(), d.name, d.device_type.label());
+                eprintln!(
+                    "  [{}] {} {}  ({})",
+                    i + 1,
+                    d.device_type.icon(),
+                    d.name,
+                    d.device_type.label()
+                );
             }
             loop {
                 eprint!("Send to which device? [1-{}]: ", found.len());
@@ -142,9 +156,11 @@ pub async fn send(settings: &Settings, args: SendArgs) -> Result<()> {
 
     let bar = ProgressBar::new(0);
     bar.set_style(
-        ProgressStyle::with_template("{spinner} {msg:30} [{bar:30}] {bytes}/{total_bytes} {bytes_per_sec}")
-            .expect("valid template")
-            .progress_chars("█▉▊▋▌▍▎▏ "),
+        ProgressStyle::with_template(
+            "{spinner} {msg:30} [{bar:30}] {bytes}/{total_bytes} {bytes_per_sec}",
+        )
+        .expect("valid template")
+        .progress_chars("█▉▊▋▌▍▎▏ "),
     );
     let on_event = {
         let bar = bar.clone();
@@ -170,7 +186,11 @@ pub async fn send(settings: &Settings, args: SendArgs) -> Result<()> {
         quickie_core::send_to(&local, addr, payload, cancel, on_event).await
     } else {
         let device = pick_device(settings, args.to.as_deref(), args.wait).await?;
-        eprintln!("➡  Sending to {} {}", device.device_type.icon(), device.name);
+        eprintln!(
+            "➡  Sending to {} {}",
+            device.device_type.icon(),
+            device.name
+        );
         quickie_core::send_to_device(&local, &device, payload, cancel, on_event).await
     };
     match result {
@@ -191,7 +211,10 @@ pub async fn discover(settings: &Settings, wait: Duration, json: bool) -> Result
     quickie_core::spawn_ble_wakeup(wake.clone());
     let _stop_wake = wake.drop_guard();
     if !json {
-        eprintln!("🔎 Listening for Quick Share devices for {}s…", wait.as_secs());
+        eprintln!(
+            "🔎 Listening for Quick Share devices for {}s…",
+            wait.as_secs()
+        );
     }
     let deadline = Instant::now() + wait;
     while let Ok(Some(ev)) = timeout_at(deadline, discovery.next()).await {
@@ -205,10 +228,19 @@ pub async fn discover(settings: &Settings, wait: Duration, json: bool) -> Result
             ),
             DiscoveryEvent::Found(d) => {
                 let addrs: Vec<String> = d.socket_addrs().iter().map(|a| a.to_string()).collect();
-                println!("{} {:<24} id={} {}", d.device_type.icon(), d.name, d.endpoint_id, addrs.join(" "));
+                println!(
+                    "{} {:<24} id={} {}",
+                    d.device_type.icon(),
+                    d.name,
+                    d.endpoint_id,
+                    addrs.join(" ")
+                );
             }
             DiscoveryEvent::Lost { endpoint_id } if json => {
-                println!("{}", serde_json::json!({"event": "lost", "id": endpoint_id}))
+                println!(
+                    "{}",
+                    serde_json::json!({"event": "lost", "id": endpoint_id})
+                )
             }
             DiscoveryEvent::Lost { endpoint_id } => println!("   (gone: {endpoint_id})"),
         }
@@ -225,16 +257,28 @@ pub struct ReceiveArgs {
 }
 
 pub async fn receive(settings: &Settings, args: ReceiveArgs) -> Result<()> {
-    let dir = args.dir.clone().unwrap_or_else(|| settings.download_dir.clone());
+    let dir = args
+        .dir
+        .clone()
+        .unwrap_or_else(|| settings.download_dir.clone());
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let cancel = ctrl_c_token();
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let port = if args.port != 0 { args.port } else { settings.port };
+    let port = if args.port != 0 {
+        args.port
+    } else {
+        settings.port
+    };
     let auto_accept = args.yes || settings.auto_accept;
-    let opts = ReceiverOptions { local: settings.local_device(), download_dir: dir.clone(), port };
+    let opts = ReceiverOptions {
+        local: settings.local_device(),
+        download_dir: dir.clone(),
+        port,
+    };
     let server = tokio::spawn(quickie_core::run_receiver(opts, tx, cancel.clone()));
 
-    let interactive = !args.notify && !(args.yes || settings.auto_accept) && std::io::stdin().is_terminal();
+    let interactive =
+        !args.notify && !(args.yes || settings.auto_accept) && std::io::stdin().is_terminal();
     let mut bar: Option<ProgressBar> = None;
     while let Some(ev) = tokio::select! { _ = cancel.cancelled() => None, ev = rx.recv() => ev } {
         match ev {
@@ -274,13 +318,17 @@ pub async fn receive(settings: &Settings, args: ReceiveArgs) -> Result<()> {
                     req.reject();
                 }
             }
-            ReceiveEvent::Progress { received, total, .. } => {
+            ReceiveEvent::Progress {
+                received, total, ..
+            } => {
                 let b = bar.get_or_insert_with(|| {
                     let b = ProgressBar::new(total);
                     b.set_style(
-                        ProgressStyle::with_template("   [{bar:30}] {bytes}/{total_bytes} {bytes_per_sec}")
-                            .expect("valid template")
-                            .progress_chars("█▉▊▋▌▍▎▏ "),
+                        ProgressStyle::with_template(
+                            "   [{bar:30}] {bytes}/{total_bytes} {bytes_per_sec}",
+                        )
+                        .expect("valid template")
+                        .progress_chars("█▉▊▋▌▍▎▏ "),
                     );
                     b
                 });
@@ -339,7 +387,13 @@ pub(crate) fn ask_via_notification(req: IncomingRequest) {
             .timeout(notify_rust::Timeout::Never)
             .show();
         match shown {
-            Ok(handle) => handle.wait_for_action(|action| if action == "accept" { req.accept() } else { req.reject() }),
+            Ok(handle) => handle.wait_for_action(|action| {
+                if action == "accept" {
+                    req.accept()
+                } else {
+                    req.reject()
+                }
+            }),
             Err(e) => {
                 tracing::warn!("notification failed ({e}); declining");
                 req.reject();
@@ -355,7 +409,11 @@ pub(crate) fn ask_via_notification(req: IncomingRequest) {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn notify_completed(files: &[PathBuf], text: Option<&quickie_core::ReceivedText>, dir: &std::path::Path) {
+pub(crate) fn notify_completed(
+    files: &[PathBuf],
+    text: Option<&quickie_core::ReceivedText>,
+    dir: &std::path::Path,
+) {
     let files = files.to_vec();
     let text = text.cloned();
     let dir = dir.to_path_buf();
@@ -364,17 +422,27 @@ pub(crate) fn notify_completed(files: &[PathBuf], text: Option<&quickie_core::Re
         n.appname("Quickie").icon("document-save");
         let open_target;
         if let Some(t) = &text {
-            n.summary(if t.kind == TextKind::Url { "Link received" } else { "Text received" }).body(&t.content);
+            n.summary(if t.kind == TextKind::Url {
+                "Link received"
+            } else {
+                "Text received"
+            })
+            .body(&t.content);
             open_target = (t.kind == TextKind::Url).then(|| t.content.clone());
             if open_target.is_some() {
                 n.action("open", "Open link");
             }
         } else {
             let summary = match files.len() {
-                1 => format!("Received {}", files[0].file_name().unwrap_or_default().to_string_lossy()),
+                1 => format!(
+                    "Received {}",
+                    files[0].file_name().unwrap_or_default().to_string_lossy()
+                ),
                 n => format!("Received {n} files"),
             };
-            n.summary(&summary).body(&crate::util::tilde(&dir)).action("open", "Show in folder");
+            n.summary(&summary)
+                .body(&crate::util::tilde(&dir))
+                .action("open", "Show in folder");
             open_target = Some(crate::util::reveal_dir(&files, &dir).display().to_string());
         }
         if let Ok(handle) = n.show()
@@ -390,4 +458,9 @@ pub(crate) fn notify_completed(files: &[PathBuf], text: Option<&quickie_core::Re
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn notify_completed(_: &[PathBuf], _: Option<&quickie_core::ReceivedText>, _: &std::path::Path) {}
+pub(crate) fn notify_completed(
+    _: &[PathBuf],
+    _: Option<&quickie_core::ReceivedText>,
+    _: &std::path::Path,
+) {
+}

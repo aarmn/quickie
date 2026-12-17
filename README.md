@@ -9,6 +9,7 @@ frontends:
 
 - **CLI**: `quickie send`, `quickie receive`, `quickie discover`
 - **TUI**: `quickie tui` (ratatui)
+- **MCP**: `quickie mcp`, a [Model Context Protocol](https://modelcontextprotocol.io) server so AI agents (Claude Code, Claude Desktop, …) can send and receive
 - **GUI**: `quickie gui`, built on [GPUI](https://github.com/zed-industries/gpui), Zed's UI framework, with [GPUI Kit](https://gpui-kit.com) components
 
 Every feature is available from every frontend; only the way you reach it
@@ -39,6 +40,7 @@ After a non-package install, add the desktop integration per user:
 quickie integrate all          # Dolphin menu + launcher + shell completions
 quickie integrate tray         # tray icon at login (also starts it now)
 quickie integrate service      # headless background receiver (systemd --user)
+quickie integrate mcp          # register `quickie mcp` with Claude Code
 quickie integrate status       # what's installed;  add --remove to any of them to undo
 ```
 
@@ -75,6 +77,7 @@ quickie receive --yes --dir ~/Inbox       # accept everything
 quickie config --set-name "My Laptop"     # settings: ~/.config/quickie/settings.json
 quickie config --auto-accept true --port 40123
 quickie completions fish | source         # shell completions (bash, zsh, fish, …)
+quickie mcp                               # MCP server on stdin/stdout for AI agents
 ```
 
 **Sending to Android:** open Quick Share on the phone (or pull down the Quick
@@ -91,6 +94,38 @@ TUI keys: `Tab` switch panel · `Enter` send to the selected device · `a` add p
 `x` cancel · `o` open the received item · `y`/`n` answer an incoming request ·
 `p` settings & integration · `q` quit.
 
+## MCP
+
+`quickie mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io)
+server over stdin/stdout. It uses your saved settings (device name, endpoint id,
+download folder, port) and offers four tools:
+
+| Tool | What it does |
+|---|---|
+| `discover_devices` | List nearby devices that are ready to receive (`timeout_secs`, default 4) |
+| `send` | Send `files`, `text` or `url` to a `device` (name substring or endpoint id) or an `address` (`ip:port`) |
+| `receive` | Become visible and wait for one share. By default it is declined and what was offered is reported, so the agent can ask you first; with `accept: true` it is saved and the paths or text are returned |
+| `get_settings` | Show the current settings |
+
+Add it to Claude Code:
+
+```sh
+claude mcp add --scope user quickie -- quickie mcp
+```
+
+or flip the **MCP (Claude Code)** switch on the GUI's Settings page, in the
+TUI's settings popup (`p`), or run `quickie integrate mcp`. These register the
+binary's absolute path and need `claude` on your PATH. Other MCP clients
+(Claude Desktop, Cursor, …) take a JSON entry like this:
+
+```json
+{
+  "mcpServers": {
+    "quickie": { "command": "quickie", "args": ["mcp"] }
+  }
+}
+```
+
 ## Architecture
 
 ```
@@ -106,12 +141,13 @@ crates/
 │   └── ble.rs           Linux BlueZ wake-up advertisement (feature "ble")
 └── quickie/             the binary
     ├── cli.rs           send / receive / discover
+    ├── mcp.rs           MCP server (JSON-RPC over stdio) for AI agents
     ├── backend.rs       async service shared by TUI & GUI (discovery, receiving, send jobs)
     ├── model.rs         frontend-agnostic state built from backend events
     ├── tui.rs           ratatui frontend
     ├── gui/             GPUI + GPUI Kit frontend (main view + settings page)
     ├── tray.rs          StatusNotifierItem tray (ksni)
-    └── integrate.rs     Dolphin menu, launcher, completions, tray autostart, systemd unit
+    └── integrate.rs     Dolphin menu, launcher, completions, tray autostart, systemd unit, Claude Code MCP
 packaging/               linux/ (system-wide files), aur/ (PKGBUILDs), nix/ (package.nix; see flake.nix)
 assets/quickie.svg       logo
 ```
