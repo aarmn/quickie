@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use quickie_core::{
-    CancellationToken, Device, Discovery, DiscoveryEvent, LocalDevice, Payload, ReceiveEvent, ReceiverOptions,
-    SendEvent,
+    CancellationToken, Device, Discovery, DiscoveryEvent, LocalDevice, Payload, ReceiveEvent,
+    ReceiverOptions, SendEvent,
 };
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -18,8 +18,14 @@ use crate::settings::Settings;
 #[derive(Debug)]
 pub enum Command {
     SetReceiving(bool),
-    Send { job: u64, device: Device, payload: Payload },
-    Cancel { job: u64 },
+    Send {
+        job: u64,
+        device: Device,
+        payload: Payload,
+    },
+    Cancel {
+        job: u64,
+    },
     /// Restart mDNS browsing (clears the device list).
     Rescan,
     /// Apply changed settings (name, folder, port, auto-accept). Restarts receiving if needed.
@@ -31,12 +37,24 @@ pub enum Event {
     DeviceFound(Device),
     DeviceLost(String),
     DevicesCleared,
-    Send { job: u64, event: SendEvent },
-    SendFinished { job: u64, error: Option<String> },
+    Send {
+        job: u64,
+        event: SendEvent,
+    },
+    SendFinished {
+        job: u64,
+        error: Option<String>,
+    },
     Receive(ReceiveEvent),
     /// An incoming request; `auto_accepted` when settings accepted it already.
-    Request { request: quickie_core::IncomingRequest, auto_accepted: bool },
-    Receiving { on: bool, error: Option<String> },
+    Request {
+        request: quickie_core::IncomingRequest,
+        auto_accepted: bool,
+    },
+    Receiving {
+        on: bool,
+        error: Option<String>,
+    },
     DiscoveryError(String),
 }
 
@@ -51,7 +69,13 @@ impl Backend {
         let (tx, cmd_rx) = unbounded_channel();
         let (ev_tx, ev_rx) = unbounded_channel();
         rt.spawn(run(settings.clone(), tx.clone(), cmd_rx, ev_tx));
-        (Self { tx, next_job: Arc::new(AtomicU64::new(1)) }, ev_rx)
+        (
+            Self {
+                tx,
+                next_job: Arc::new(AtomicU64::new(1)),
+            },
+            ev_rx,
+        )
     }
 
     pub fn command(&self, cmd: Command) {
@@ -61,7 +85,11 @@ impl Backend {
     /// Start sending; returns the job id used in `Event::Send*`.
     pub fn send(&self, device: Device, payload: Payload) -> u64 {
         let job = self.next_job.fetch_add(1, Ordering::Relaxed);
-        self.command(Command::Send { job, device, payload });
+        self.command(Command::Send {
+            job,
+            device,
+            payload,
+        });
         job
     }
 }
@@ -79,13 +107,14 @@ async fn run(
     quickie_core::spawn_ble_wakeup(app_cancel.child_token());
 
     let own_id = local.endpoint_id.clone();
-    let start_discovery = |events: &UnboundedSender<Event>| match Discovery::start(Some(own_id.clone())) {
-        Ok(d) => Some(d),
-        Err(e) => {
-            let _ = events.send(Event::DiscoveryError(e.to_string()));
-            None
-        }
-    };
+    let start_discovery =
+        |events: &UnboundedSender<Event>| match Discovery::start(Some(own_id.clone())) {
+            Ok(d) => Some(d),
+            Err(e) => {
+                let _ = events.send(Event::DiscoveryError(e.to_string()));
+                None
+            }
+        };
     let mut discovery = start_discovery(&events);
     let mut receiver: Option<(u64, CancellationToken)> = None;
     let mut receiver_gen: u64 = 0;

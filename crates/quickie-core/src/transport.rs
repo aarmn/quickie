@@ -12,8 +12,8 @@ use tokio::sync::mpsc;
 use crate::crypto::{Opener, Sealer};
 use crate::error::{Error, Result};
 use crate::proto::conn::{
-    self, ConnectionResponseFrame, DisconnectionFrame, KeepAliveFrame, OfflineFrame, OsInfo, PayloadTransferFrame,
-    V1Frame, os_info, payload_transfer_frame as ptf, v1_frame,
+    self, ConnectionResponseFrame, DisconnectionFrame, KeepAliveFrame, OfflineFrame, OsInfo,
+    PayloadTransferFrame, V1Frame, os_info, payload_transfer_frame as ptf, v1_frame,
 };
 use crate::proto::share;
 
@@ -33,7 +33,11 @@ pub async fn read_frame<R: AsyncReadExt + Unpin>(r: &mut R) -> Result<Vec<u8>> {
     }
     let mut buf = vec![0u8; len];
     r.read_exact(&mut buf).await.map_err(|e| {
-        if e.kind() == std::io::ErrorKind::UnexpectedEof { Error::Closed } else { e.into() }
+        if e.kind() == std::io::ErrorKind::UnexpectedEof {
+            Error::Closed
+        } else {
+            e.into()
+        }
     })?;
     Ok(buf)
 }
@@ -51,9 +55,15 @@ pub fn random_id() -> i64 {
 }
 
 pub fn v1(kind: v1_frame::FrameType, fill: impl FnOnce(&mut V1Frame)) -> OfflineFrame {
-    let mut v1 = V1Frame { r#type: Some(kind as i32), ..Default::default() };
+    let mut v1 = V1Frame {
+        r#type: Some(kind as i32),
+        ..Default::default()
+    };
     fill(&mut v1);
-    OfflineFrame { version: Some(conn::offline_frame::Version::V1 as i32), v1: Some(v1) }
+    OfflineFrame {
+        version: Some(conn::offline_frame::Version::V1 as i32),
+        v1: Some(v1),
+    }
 }
 
 pub fn local_os() -> os_info::OsType {
@@ -75,16 +85,27 @@ pub fn connection_accept() -> OfflineFrame {
         f.connection_response = Some(ConnectionResponseFrame {
             status: Some(0),
             response: Some(conn::connection_response_frame::ResponseStatus::Accept as i32),
-            os_info: Some(OsInfo { r#type: Some(local_os() as i32) }),
+            os_info: Some(OsInfo {
+                r#type: Some(local_os() as i32),
+            }),
             ..Default::default()
         });
     })
 }
 
-pub fn sharing_frame(kind: share::v1_frame::FrameType, fill: impl FnOnce(&mut share::V1Frame)) -> share::Frame {
-    let mut v1 = share::V1Frame { r#type: Some(kind as i32), ..Default::default() };
+pub fn sharing_frame(
+    kind: share::v1_frame::FrameType,
+    fill: impl FnOnce(&mut share::V1Frame),
+) -> share::Frame {
+    let mut v1 = share::V1Frame {
+        r#type: Some(kind as i32),
+        ..Default::default()
+    };
     fill(&mut v1);
-    share::Frame { version: Some(share::frame::Version::V1 as i32), v1: Some(v1) }
+    share::Frame {
+        version: Some(share::frame::Version::V1 as i32),
+        v1: Some(v1),
+    }
 }
 
 pub fn paired_key_encryption() -> share::Frame {
@@ -134,8 +155,26 @@ impl SecureWriter {
 
     pub async fn send_bytes(&mut self, id: i64, data: &[u8]) -> Result<()> {
         let total = data.len() as i64;
-        self.send_chunk(id, ptf::payload_header::PayloadType::Bytes, None, total, 0, data.to_vec(), false).await?;
-        self.send_chunk(id, ptf::payload_header::PayloadType::Bytes, None, total, total, Vec::new(), true).await
+        self.send_chunk(
+            id,
+            ptf::payload_header::PayloadType::Bytes,
+            None,
+            total,
+            0,
+            data.to_vec(),
+            false,
+        )
+        .await?;
+        self.send_chunk(
+            id,
+            ptf::payload_header::PayloadType::Bytes,
+            None,
+            total,
+            total,
+            Vec::new(),
+            true,
+        )
+        .await
     }
 
     /// `file_name` goes into the payload header too; some receivers require it.
@@ -148,7 +187,16 @@ impl SecureWriter {
         body: Vec<u8>,
         last: bool,
     ) -> Result<()> {
-        self.send_chunk(id, ptf::payload_header::PayloadType::File, Some(file_name), total, offset, body, last).await
+        self.send_chunk(
+            id,
+            ptf::payload_header::PayloadType::File,
+            Some(file_name),
+            total,
+            offset,
+            body,
+            last,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)] // mirrors the protobuf fields 1:1
@@ -187,13 +235,17 @@ impl SecureWriter {
 
     pub async fn send_keep_alive(&mut self, ack: bool) -> Result<()> {
         let frame = v1(v1_frame::FrameType::KeepAlive, |f| {
-            f.keep_alive = Some(KeepAliveFrame { ack: Some(ack), ..Default::default() });
+            f.keep_alive = Some(KeepAliveFrame {
+                ack: Some(ack),
+                ..Default::default()
+            });
         });
         self.send_offline(&frame).await
     }
 
     pub async fn send_cancel(&mut self) -> Result<()> {
-        self.send_sharing(&sharing_frame(share::v1_frame::FrameType::Cancel, |_| {})).await
+        self.send_sharing(&sharing_frame(share::v1_frame::FrameType::Cancel, |_| {}))
+            .await
     }
 
     /// Send a disconnection frame and half-close the socket.
@@ -211,9 +263,19 @@ impl SecureWriter {
 #[derive(Debug)]
 pub enum Incoming {
     /// A completed BYTES payload (sharing frames and text both arrive this way).
-    Bytes { id: i64, data: Vec<u8> },
-    FileChunk { id: i64, offset: i64, body: Vec<u8>, last: bool },
-    KeepAlive { ack: bool },
+    Bytes {
+        id: i64,
+        data: Vec<u8>,
+    },
+    FileChunk {
+        id: i64,
+        offset: i64,
+        body: Vec<u8>,
+        last: bool,
+    },
+    KeepAlive {
+        ack: bool,
+    },
     Disconnected,
     Error(Error),
 }
@@ -254,12 +316,14 @@ fn decode_offline(plain: &[u8], buffers: &mut HashMap<i64, Vec<u8>>) -> Result<O
     let frame = OfflineFrame::decode(plain)?;
     let Some(v1) = frame.v1 else { return Ok(None) };
     match v1.r#type() {
-        v1_frame::FrameType::KeepAlive => {
-            Ok(Some(Incoming::KeepAlive { ack: v1.keep_alive.map(|k| k.ack()).unwrap_or(false) }))
-        }
+        v1_frame::FrameType::KeepAlive => Ok(Some(Incoming::KeepAlive {
+            ack: v1.keep_alive.map(|k| k.ack()).unwrap_or(false),
+        })),
         v1_frame::FrameType::Disconnection => Ok(Some(Incoming::Disconnected)),
         v1_frame::FrameType::PayloadTransfer => {
-            let Some(pt) = v1.payload_transfer else { return Ok(None) };
+            let Some(pt) = v1.payload_transfer else {
+                return Ok(None);
+            };
             if pt.packet_type() != ptf::PacketType::Data {
                 // CONTROL frames carry payload errors / cancellations.
                 if let Some(ctl) = pt.control_message
@@ -269,8 +333,12 @@ fn decode_offline(plain: &[u8], buffers: &mut HashMap<i64, Vec<u8>>) -> Result<O
                 }
                 return Ok(None);
             }
-            let header = pt.payload_header.ok_or(Error::Protocol("payload without header"))?;
-            let chunk = pt.payload_chunk.ok_or(Error::Protocol("payload without chunk"))?;
+            let header = pt
+                .payload_header
+                .ok_or(Error::Protocol("payload without header"))?;
+            let chunk = pt
+                .payload_chunk
+                .ok_or(Error::Protocol("payload without chunk"))?;
             let last = chunk.flags() & 1 == 1;
             let id = header.id();
             match header.r#type() {

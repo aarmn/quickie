@@ -48,10 +48,16 @@ pub fn human_size(bytes: u64) -> String {
         v /= 1000.0;
         u += 1;
     }
-    if u == 0 { format!("{bytes} B") } else { format!("{v:.1} {}", UNITS[u]) }
+    if u == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{v:.1} {}", UNITS[u])
+    }
 }
 
 /// The user's download directory (falls back to home, then cwd).
 pub fn default_download_dir() -> std::path::PathBuf {
-    dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(|| ".".into())
+    dirs::download_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| ".".into())
 }

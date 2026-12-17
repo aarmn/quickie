@@ -15,7 +15,11 @@ pub struct LocalDevice {
 
 impl LocalDevice {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { endpoint_id: random_endpoint_id(), name: name.into(), device_type: DeviceType::Laptop }
+        Self {
+            endpoint_id: random_endpoint_id(),
+            name: name.into(),
+            device_type: DeviceType::Laptop,
+        }
     }
 
     /// Uses the machine's hostname as the visible name.
@@ -28,7 +32,11 @@ impl LocalDevice {
 pub fn system_device_name() -> String {
     let host = gethostname::gethostname().to_string_lossy().into_owned();
     let host = host.split('.').next().unwrap_or("").trim().to_owned();
-    if host.is_empty() || host == "localhost" { "Quickie".to_owned() } else { host }
+    if host.is_empty() || host == "localhost" {
+        "Quickie".to_owned()
+    } else {
+        host
+    }
 }
 
 /// A Quick Share receiver found on the local network.
@@ -105,10 +113,15 @@ pub enum TextKind {
 pub enum SendEvent {
     Connecting,
     /// Handshake done: show this PIN so the user can compare it with the receiver.
-    Connected { pin: String },
+    Connected {
+        pin: String,
+    },
     /// Waiting for the user on the other device to accept.
     AwaitingConsent,
     Accepted,
-    Progress { sent: u64, total: u64 },
+    Progress {
+        sent: u64,
+        total: u64,
+    },
     Completed,
 }

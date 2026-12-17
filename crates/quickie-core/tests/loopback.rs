@@ -5,10 +5,21 @@ use std::time::Duration;
 use quickie_core::*;
 use tokio::sync::mpsc;
 
-async fn start_receiver(dir: &std::path::Path, auto: bool) -> (u16, mpsc::UnboundedReceiver<ReceiveEvent>, CancellationToken) {
+async fn start_receiver(
+    dir: &std::path::Path,
+    auto: bool,
+) -> (
+    u16,
+    mpsc::UnboundedReceiver<ReceiveEvent>,
+    CancellationToken,
+) {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let cancel = CancellationToken::new();
-    let opts = ReceiverOptions { local: LocalDevice::new("Receiver"), download_dir: dir.to_path_buf(), port: 0 };
+    let opts = ReceiverOptions {
+        local: LocalDevice::new("Receiver"),
+        download_dir: dir.to_path_buf(),
+        port: 0,
+    };
     tokio::spawn(run_receiver(opts, tx, cancel.clone()));
     let port = match rx.recv().await.unwrap() {
         ReceiveEvent::Listening { port } => port,
@@ -48,14 +59,21 @@ async fn files_roundtrip() {
     send_to(
         &LocalDevice::new("Sender"),
         ([127, 0, 0, 1], port).into(),
-        Payload::Files(vec![src.join("big.bin"), src.join("folder"), src.join("empty.txt")]),
+        Payload::Files(vec![
+            src.join("big.bin"),
+            src.join("folder"),
+            src.join("empty.txt"),
+        ]),
         CancellationToken::new(),
         |e| seen.push(e),
     )
     .await
     .expect("send ok");
     assert!(matches!(seen.last(), Some(SendEvent::Completed)));
-    assert!(seen.iter().any(|e| matches!(e, SendEvent::Connected { .. })));
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, SendEvent::Connected { .. }))
+    );
 
     let completed = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -70,7 +88,10 @@ async fn files_roundtrip() {
     .unwrap();
     assert_eq!(completed.len(), 3);
     assert_eq!(std::fs::read(dst.join("big.bin")).unwrap(), big);
-    assert_eq!(std::fs::read(dst.join("folder/sub/note.txt")).unwrap(), b"hi");
+    assert_eq!(
+        std::fs::read(dst.join("folder/sub/note.txt")).unwrap(),
+        b"hi"
+    );
     assert_eq!(std::fs::read(dst.join("empty.txt")).unwrap(), b"");
     cancel.cancel();
 }
@@ -114,7 +135,10 @@ async fn rejection_is_reported() {
     )
     .await
     .unwrap_err();
-    assert!(matches!(err, Error::Rejected(RejectReason::Declined)), "{err}");
+    assert!(
+        matches!(err, Error::Rejected(RejectReason::Declined)),
+        "{err}"
+    );
     assert!(!dst.join("a.txt").exists());
     cancel.cancel();
 }

@@ -42,7 +42,9 @@ impl Settings {
 
     /// Load settings, creating the file with defaults on first run.
     pub fn load() -> Self {
-        let Some(path) = Self::path() else { return Self::default() };
+        let Some(path) = Self::path() else {
+            return Self::default();
+        };
         match std::fs::read_to_string(&path) {
             Ok(s) => match serde_json::from_str::<Self>(&s) {
                 Ok(mut s) => {
@@ -65,11 +67,16 @@ impl Settings {
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        let Some(path) = Self::path() else { return Ok(()) };
+        let Some(path) = Self::path() else {
+            return Ok(());
+        };
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, serde_json::to_string_pretty(self).expect("serializable"))
+        std::fs::write(
+            path,
+            serde_json::to_string_pretty(self).expect("serializable"),
+        )
     }
 
     pub fn local_device(&self) -> LocalDevice {

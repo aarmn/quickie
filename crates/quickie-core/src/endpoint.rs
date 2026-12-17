@@ -78,7 +78,10 @@ pub struct EndpointInfo {
 
 impl EndpointInfo {
     pub fn new(name: impl Into<String>, device_type: DeviceType) -> Self {
-        Self { name: Some(name.into()), device_type }
+        Self {
+            name: Some(name.into()),
+            device_type,
+        }
     }
 
     /// Layout: 1 byte `Version(3)|Visibility(1)|DeviceType(3)|Reserved(1)`,
@@ -107,10 +110,13 @@ impl EndpointInfo {
             return None;
         }
         let device_type = DeviceType::from_raw((data[0] >> 1) & 0x07);
-        let name = data.get(17).and_then(|&len| data.get(18..18 + len as usize)).and_then(|bytes| {
-            let s = String::from_utf8_lossy(bytes).trim().to_owned();
-            (!s.is_empty()).then_some(s)
-        });
+        let name = data
+            .get(17)
+            .and_then(|&len| data.get(18..18 + len as usize))
+            .and_then(|bytes| {
+                let s = String::from_utf8_lossy(bytes).trim().to_owned();
+                (!s.is_empty()).then_some(s)
+            });
         Some(Self { name, device_type })
     }
 
@@ -171,14 +177,18 @@ mod tests {
     #[test]
     fn instance_name_roundtrip() {
         let id = "aB3z";
-        assert_eq!(endpoint_id_from_instance(&mdns_instance_name(id)).as_deref(), Some(id));
+        assert_eq!(
+            endpoint_id_from_instance(&mdns_instance_name(id)).as_deref(),
+            Some(id)
+        );
         assert_eq!(endpoint_id_from_instance("not-quickshare"), None);
     }
 
     #[test]
     fn long_name_truncates_on_char_boundary() {
         let name = "é".repeat(200); // 400 bytes
-        let parsed = EndpointInfo::parse(&EndpointInfo::new(name, DeviceType::Phone).serialize()).unwrap();
+        let parsed =
+            EndpointInfo::parse(&EndpointInfo::new(name, DeviceType::Phone).serialize()).unwrap();
         assert_eq!(parsed.name.unwrap().len(), 254);
     }
 }

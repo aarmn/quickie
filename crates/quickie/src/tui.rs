@@ -6,12 +6,16 @@ use std::time::Duration;
 use anyhow::Result;
 use quickie_core::{Payload, human_size};
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, Event as TermEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::Frame;
+use ratatui::crossterm::event::{
+    self, Event as TermEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
+};
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Gauge, List, ListItem, ListState, Paragraph, Wrap};
-use ratatui::Frame;
+use ratatui::widgets::{
+    Block, BorderType, Clear, Gauge, List, ListItem, ListState, Paragraph, Wrap,
+};
 use tokio::sync::mpsc;
 
 use crate::backend::{Backend, Command};
@@ -34,11 +38,16 @@ impl Item {
     fn label(&self) -> String {
         match self {
             Item::Path(p) => {
-                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| p.display().to_string());
                 if p.is_dir() {
                     format!("📁 {name}/")
                 } else {
-                    let size = std::fs::metadata(p).map(|m| human_size(m.len())).unwrap_or_default();
+                    let size = std::fs::metadata(p)
+                        .map(|m| human_size(m.len()))
+                        .unwrap_or_default();
                     format!("📄 {name}  {size}")
                 }
             }
@@ -165,7 +174,13 @@ impl App {
     fn on_hint(&mut self, hint: Hint) {
         match hint {
             Hint::Incoming(_) => {}
-            Hint::AutoAccepted(req) => self.flash = Some(format!("Auto-accepted {} from {}", req.summary(), req.sender)),
+            Hint::AutoAccepted(req) => {
+                self.flash = Some(format!(
+                    "Auto-accepted {} from {}",
+                    req.summary(),
+                    req.sender
+                ))
+            }
             Hint::Received(key) => {
                 if let Some(t) = self.model.transfer(key) {
                     self.flash = Some(match &t.text {
@@ -244,7 +259,8 @@ impl App {
                 }
             }
             KeyCode::Char('r') => {
-                self.backend.command(Command::SetReceiving(!self.model.receiving));
+                self.backend
+                    .command(Command::SetReceiving(!self.model.receiving));
             }
             KeyCode::Char('s') => self.backend.command(Command::Rescan),
             KeyCode::Char('a') => self.input = Some((InputKind::Path, String::new())),
@@ -264,14 +280,21 @@ impl App {
             }
             KeyCode::Char('c') if self.focus == Focus::Queue => self.queue.clear(),
             KeyCode::Char('x') if self.focus == Focus::Transfers => {
-                if let Some(TransferKey::Out(job)) =
-                    self.transfers.selected().and_then(|i| self.model.transfers.get(i)).map(|t| t.key)
+                if let Some(TransferKey::Out(job)) = self
+                    .transfers
+                    .selected()
+                    .and_then(|i| self.model.transfers.get(i))
+                    .map(|t| t.key)
                 {
                     self.backend.command(Command::Cancel { job });
                 }
             }
             KeyCode::Char('o') if self.focus == Focus::Transfers => {
-                if let Some(t) = self.transfers.selected().and_then(|i| self.model.transfers.get(i)) {
+                if let Some(t) = self
+                    .transfers
+                    .selected()
+                    .and_then(|i| self.model.transfers.get(i))
+                {
                     if let Some(text) = &t.text {
                         if text.kind == quickie_core::TextKind::Url {
                             crate::util::open_external(&text.content);
@@ -308,7 +331,9 @@ impl App {
         match kind {
             InputKind::Path => {
                 let expanded = match buf.strip_prefix("~/") {
-                    Some(rest) => dirs::home_dir().map(|h| h.join(rest)).unwrap_or_else(|| PathBuf::from(&buf)),
+                    Some(rest) => dirs::home_dir()
+                        .map(|h| h.join(rest))
+                        .unwrap_or_else(|| PathBuf::from(&buf)),
                     None => PathBuf::from(&buf),
                 };
                 if expanded.exists() {
@@ -336,7 +361,9 @@ impl App {
             }
             InputKind::Folder => {
                 let dir = match buf.strip_prefix("~/") {
-                    Some(rest) => dirs::home_dir().map(|h| h.join(rest)).unwrap_or_else(|| PathBuf::from(&buf)),
+                    Some(rest) => dirs::home_dir()
+                        .map(|h| h.join(rest))
+                        .unwrap_or_else(|| PathBuf::from(&buf)),
                     None => PathBuf::from(&buf),
                 };
                 match std::fs::create_dir_all(&dir) {
@@ -361,21 +388,32 @@ impl App {
         if let Err(e) = self.settings.save() {
             self.flash = Some(format!("Couldn't save settings: {e}"));
         }
-        self.backend.command(Command::UpdateSettings(Box::new(self.settings.clone())));
+        self.backend
+            .command(Command::UpdateSettings(Box::new(self.settings.clone())));
     }
 
     fn integration_parts() -> Vec<crate::integrate::Part> {
-        crate::integrate::Part::ALL.into_iter().filter(|p| p.available()).collect()
+        crate::integrate::Part::ALL
+            .into_iter()
+            .filter(|p| p.available())
+            .collect()
     }
 
     fn on_settings_key(&mut self, k: KeyEvent) {
         match k.code {
             KeyCode::Esc | KeyCode::Char('p') | KeyCode::Char('q') => self.show_settings = false,
-            KeyCode::Char('n') => self.input = Some((InputKind::Name, self.settings.device_name.clone())),
-            KeyCode::Char('f') => {
-                self.input = Some((InputKind::Folder, self.settings.download_dir.display().to_string()))
+            KeyCode::Char('n') => {
+                self.input = Some((InputKind::Name, self.settings.device_name.clone()))
             }
-            KeyCode::Char('P') => self.input = Some((InputKind::Port, self.settings.port.to_string())),
+            KeyCode::Char('f') => {
+                self.input = Some((
+                    InputKind::Folder,
+                    self.settings.download_dir.display().to_string(),
+                ))
+            }
+            KeyCode::Char('P') => {
+                self.input = Some((InputKind::Port, self.settings.port.to_string()))
+            }
             KeyCode::Char('1') => {
                 self.settings.receive_on_start = !self.settings.receive_on_start;
                 self.apply_settings();
@@ -388,9 +426,17 @@ impl App {
                 let parts = Self::integration_parts();
                 if let Some(&part) = parts.get((c as u8 - b'3') as usize) {
                     let on = !crate::integrate::is_installed(part);
-                    let res = if on { crate::integrate::install(part) } else { crate::integrate::remove(part) };
+                    let res = if on {
+                        crate::integrate::install(part)
+                    } else {
+                        crate::integrate::remove(part)
+                    };
                     self.flash = Some(match res {
-                        Ok(_) => format!("{} {}", part.title(), if on { "installed" } else { "removed" }),
+                        Ok(_) => format!(
+                            "{} {}",
+                            part.title(),
+                            if on { "installed" } else { "removed" }
+                        ),
                         Err(e) => format!("{}: {e}", part.title()),
                     });
                 }
@@ -400,7 +446,12 @@ impl App {
     }
 
     fn send_selected(&mut self) {
-        let Some(device) = self.devices.selected().and_then(|i| self.model.devices.get(i)).cloned() else {
+        let Some(device) = self
+            .devices
+            .selected()
+            .and_then(|i| self.model.devices.get(i))
+            .cloned()
+        else {
             self.flash = Some("No device selected".into());
             return;
         };
@@ -412,8 +463,17 @@ impl App {
             self.flash = Some("Nothing to send — press a to add a file or t for text".into());
             return;
         }
-        let paths: Vec<PathBuf> =
-            self.queue.iter().filter_map(|i| if let Item::Path(p) = i { Some(p.clone()) } else { None }).collect();
+        let paths: Vec<PathBuf> = self
+            .queue
+            .iter()
+            .filter_map(|i| {
+                if let Item::Path(p) = i {
+                    Some(p.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
         let mut payloads = Vec::new();
         if !paths.is_empty() {
             payloads.push(Payload::Files(paths));
@@ -438,30 +498,51 @@ impl App {
 }
 
 fn panel(title: &str, focused: bool) -> Block<'_> {
-    let b = Block::bordered().border_type(BorderType::Rounded).title(format!(" {title} "));
-    if focused { b.border_style(Style::new().fg(Color::Cyan)).title_style(Style::new().bold()) } else { b.dim() }
+    let b = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .title(format!(" {title} "));
+    if focused {
+        b.border_style(Style::new().fg(Color::Cyan))
+            .title_style(Style::new().bold())
+    } else {
+        b.dim()
+    }
 }
 
 fn draw(f: &mut Frame, app: &mut App) {
-    let [header, body, transfers, footer] =
-        Layout::vertical([Constraint::Length(1), Constraint::Min(6), Constraint::Percentage(40), Constraint::Length(1)])
-            .areas(f.area());
+    let [header, body, transfers, footer] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(6),
+        Constraint::Percentage(40),
+        Constraint::Length(1),
+    ])
+    .areas(f.area());
 
     // Header
     let recv = if app.model.receiving {
-        Span::styled(" ● receiving ", Style::new().fg(Color::Black).bg(Color::Green))
+        Span::styled(
+            " ● receiving ",
+            Style::new().fg(Color::Black).bg(Color::Green),
+        )
     } else {
-        Span::styled(" ○ not receiving ", Style::new().fg(Color::Black).bg(Color::DarkGray))
+        Span::styled(
+            " ○ not receiving ",
+            Style::new().fg(Color::Black).bg(Color::DarkGray),
+        )
     };
     let header_line = vec![
-        Span::styled(" Quickie ", Style::new().bold().fg(Color::Black).bg(Color::Cyan)),
+        Span::styled(
+            " Quickie ",
+            Style::new().bold().fg(Color::Black).bg(Color::Cyan),
+        ),
         Span::raw(format!("  visible as “{}”  ", app.settings.device_name)),
         recv,
     ];
     f.render_widget(Line::from(header_line), header);
 
     // Devices | queue
-    let [dev_area, queue_area] = Layout::horizontal([Constraint::Percentage(45), Constraint::Percentage(55)]).areas(body);
+    let [dev_area, queue_area] =
+        Layout::horizontal([Constraint::Percentage(45), Constraint::Percentage(55)]).areas(body);
     let dev_items: Vec<ListItem> = app
         .model
         .devices
@@ -482,13 +563,19 @@ fn draw(f: &mut Frame, app: &mut App) {
             "Searching…\n\nOn Android: open Quick Share and set visibility to “Everyone”. Make sure both devices are on the same Wi-Fi.".into()
         });
         f.render_widget(
-            Paragraph::new(msg).wrap(Wrap { trim: true }).dim().block(panel("Nearby devices", app.focus == Focus::Devices)),
+            Paragraph::new(msg)
+                .wrap(Wrap { trim: true })
+                .dim()
+                .block(panel("Nearby devices", app.focus == Focus::Devices)),
             dev_area,
         );
     } else {
         f.render_stateful_widget(
             List::new(dev_items)
-                .block(panel("Nearby devices · Enter to send", app.focus == Focus::Devices))
+                .block(panel(
+                    "Nearby devices · Enter to send",
+                    app.focus == Focus::Devices,
+                ))
                 .highlight_style(Style::new().bg(Color::Cyan).fg(Color::Black))
                 .highlight_symbol("▶ "),
             dev_area,
@@ -499,15 +586,20 @@ fn draw(f: &mut Frame, app: &mut App) {
     let queue_items: Vec<ListItem> = app.queue.iter().map(|i| ListItem::new(i.label())).collect();
     if queue_items.is_empty() {
         f.render_widget(
-            Paragraph::new("Nothing queued.\n\na  add a file or folder path\nt  add text or a link")
-                .dim()
-                .block(panel("To send", app.focus == Focus::Queue)),
+            Paragraph::new(
+                "Nothing queued.\n\na  add a file or folder path\nt  add text or a link",
+            )
+            .dim()
+            .block(panel("To send", app.focus == Focus::Queue)),
             queue_area,
         );
     } else {
         f.render_stateful_widget(
             List::new(queue_items)
-                .block(panel("To send · a add · t text · d remove · c clear", app.focus == Focus::Queue))
+                .block(panel(
+                    "To send · a add · t text · d remove · c clear",
+                    app.focus == Focus::Queue,
+                ))
                 .highlight_style(Style::new().add_modifier(Modifier::REVERSED)),
             queue_area,
             &mut app.queue_state,
@@ -515,14 +607,23 @@ fn draw(f: &mut Frame, app: &mut App) {
     }
 
     // Transfers
-    let block = panel("Transfers · x cancel · o open · C clear finished", app.focus == Focus::Transfers);
+    let block = panel(
+        "Transfers · x cancel · o open · C clear finished",
+        app.focus == Focus::Transfers,
+    );
     let inner = block.inner(transfers);
     f.render_widget(block, transfers);
     let rows_fit = (inner.height / 2) as usize;
     let selected = app.transfers.selected();
     for (i, t) in app.model.transfers.iter().take(rows_fit).enumerate() {
-        let row = Rect { x: inner.x, y: inner.y + (i as u16) * 2, width: inner.width, height: 2 };
-        let [top, bottom] = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(row);
+        let row = Rect {
+            x: inner.x,
+            y: inner.y + (i as u16) * 2,
+            width: inner.width,
+            height: 2,
+        };
+        let [top, bottom] =
+            Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(row);
         let arrow = if t.outgoing() { "↑" } else { "↓" };
         let color = match &t.state {
             TransferState::Done => Color::Green,
@@ -553,7 +654,10 @@ fn draw(f: &mut Frame, app: &mut App) {
                     .label(t.status_line()),
                 bottom,
             ),
-            _ => f.render_widget(Line::from(format!("  {}", t.status_line())).fg(color), bottom),
+            _ => f.render_widget(
+                Line::from(format!("  {}", t.status_line())).fg(color),
+                bottom,
+            ),
         }
     }
     if app.model.transfers.is_empty() {
@@ -563,7 +667,11 @@ fn draw(f: &mut Frame, app: &mut App) {
     // Footer / flash / input
     let footer_line = if let Some((kind, buf)) = &app.input {
         let label = kind.prompt();
-        Line::from(vec![Span::styled(label, Style::new().fg(Color::Cyan).bold()), Span::raw(buf.clone()), Span::raw("▏")])
+        Line::from(vec![
+            Span::styled(label, Style::new().fg(Color::Cyan).bold()),
+            Span::raw(buf.clone()),
+            Span::raw("▏"),
+        ])
     } else if let Some(msg) = &app.flash {
         Line::from(msg.clone()).fg(Color::Yellow)
     } else {
@@ -580,24 +688,61 @@ fn draw(f: &mut Frame, app: &mut App) {
 }
 
 fn draw_settings(f: &mut Frame, app: &App) {
-    let [area] = Layout::horizontal([Constraint::Max(76)]).flex(Flex::Center).areas(f.area());
+    let [area] = Layout::horizontal([Constraint::Max(76)])
+        .flex(Flex::Center)
+        .areas(f.area());
     let parts = App::integration_parts();
-    let [area] = Layout::vertical([Constraint::Length(13 + parts.len() as u16)]).flex(Flex::Center).areas(area);
+    let [area] = Layout::vertical([Constraint::Length(13 + parts.len() as u16)])
+        .flex(Flex::Center)
+        .areas(area);
     f.render_widget(Clear, area);
-    let check = |on: bool| if on { Span::styled("[✔]", Style::new().fg(Color::Green)) } else { Span::raw("[ ]").dim() };
-    let key = |k: &str| Span::styled(format!(" {k} "), Style::new().bg(Color::Cyan).fg(Color::Black).bold());
+    let check = |on: bool| {
+        if on {
+            Span::styled("[✔]", Style::new().fg(Color::Green))
+        } else {
+            Span::raw("[ ]").dim()
+        }
+    };
+    let key = |k: &str| {
+        Span::styled(
+            format!(" {k} "),
+            Style::new().bg(Color::Cyan).fg(Color::Black).bold(),
+        )
+    };
     let s = &app.settings;
     let mut lines = vec![
-        Line::from(vec![key("n"), Span::raw(" Device name      "), Span::raw(s.device_name.clone()).bold()]),
-        Line::from(vec![key("f"), Span::raw(" Download folder  "), Span::raw(crate::util::tilde(&s.download_dir))]),
+        Line::from(vec![
+            key("n"),
+            Span::raw(" Device name      "),
+            Span::raw(s.device_name.clone()).bold(),
+        ]),
+        Line::from(vec![
+            key("f"),
+            Span::raw(" Download folder  "),
+            Span::raw(crate::util::tilde(&s.download_dir)),
+        ]),
         Line::from(vec![
             key("P"),
             Span::raw(" Receive port     "),
-            Span::raw(if s.port == 0 { "any".to_string() } else { s.port.to_string() }),
+            Span::raw(if s.port == 0 {
+                "any".to_string()
+            } else {
+                s.port.to_string()
+            }),
         ]),
         Line::default(),
-        Line::from(vec![key("1"), Span::raw(" "), check(s.receive_on_start), Span::raw(" Receive on start")]),
-        Line::from(vec![key("2"), Span::raw(" "), check(s.auto_accept), Span::raw(" Accept automatically")]),
+        Line::from(vec![
+            key("1"),
+            Span::raw(" "),
+            check(s.receive_on_start),
+            Span::raw(" Receive on start"),
+        ]),
+        Line::from(vec![
+            key("2"),
+            Span::raw(" "),
+            check(s.auto_accept),
+            Span::raw(" Accept automatically"),
+        ]),
         Line::default(),
         Line::from("Desktop integration").bold(),
     ];
@@ -614,7 +759,10 @@ fn draw_settings(f: &mut Frame, app: &App) {
     lines.push(Line::from("Same as `quickie config` / `quickie integrate`.  Esc to close").dim());
     f.render_widget(
         Paragraph::new(lines).block(
-            Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(Color::Cyan)).title(" Settings "),
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .border_style(Style::new().fg(Color::Cyan))
+                .title(" Settings "),
         ),
         area,
     );
@@ -622,11 +770,18 @@ fn draw_settings(f: &mut Frame, app: &App) {
 
 fn draw_request(f: &mut Frame, req: &quickie_core::IncomingRequest) {
     let area = f.area();
-    let [area] = Layout::horizontal([Constraint::Max(64)]).flex(Flex::Center).areas(area);
-    let [area] = Layout::vertical([Constraint::Length(11)]).flex(Flex::Center).areas(area);
+    let [area] = Layout::horizontal([Constraint::Max(64)])
+        .flex(Flex::Center)
+        .areas(area);
+    let [area] = Layout::vertical([Constraint::Length(11)])
+        .flex(Flex::Center)
+        .areas(area);
     f.render_widget(Clear, area);
     let mut lines = vec![
-        Line::from(vec![Span::raw(format!("{} ", req.device_type.icon())), Span::raw(req.sender.clone()).bold()]),
+        Line::from(vec![
+            Span::raw(format!("{} ", req.device_type.icon())),
+            Span::raw(req.sender.clone()).bold(),
+        ]),
         Line::from(format!("wants to share {}", req.summary())),
         Line::default(),
     ];
@@ -637,7 +792,10 @@ fn draw_request(f: &mut Frame, req: &quickie_core::IncomingRequest) {
         lines.push(Line::from(format!("  … and {} more", req.files.len() - 3)).dim());
     }
     lines.push(Line::default());
-    lines.push(Line::from(vec![Span::raw("PIN "), Span::raw(req.pin.clone()).bold().fg(Color::Cyan)]));
+    lines.push(Line::from(vec![
+        Span::raw("PIN "),
+        Span::raw(req.pin.clone()).bold().fg(Color::Cyan),
+    ]));
     lines.push(Line::from(vec![
         Span::styled(" y ", Style::new().bg(Color::Green).fg(Color::Black).bold()),
         Span::raw(" Accept    "),

@@ -18,8 +18,8 @@ use crate::error::{Error, RejectReason, Result};
 use crate::proto::conn::{self, ConnectionRequestFrame, OfflineFrame, v1_frame};
 use crate::proto::share::{self, connection_response_frame::Status, file_metadata, text_metadata};
 use crate::transport::{
-    CHUNK_SIZE, Incoming, SecureWriter, connection_accept, paired_key_encryption, paired_key_result, random_id,
-    read_frame, sharing_frame, spawn_reader, v1, write_frame,
+    CHUNK_SIZE, Incoming, SecureWriter, connection_accept, paired_key_encryption,
+    paired_key_result, random_id, read_frame, sharing_frame, spawn_reader, v1, write_frame,
 };
 use crate::types::{LocalDevice, Payload, SendEvent};
 
@@ -72,7 +72,16 @@ fn collect_files(paths: &[PathBuf]) -> Result<Vec<(PathBuf, String, Option<Strin
 
 fn sanitize_name(name: &str) -> String {
     name.chars()
-        .map(|c| if matches!(c, '/' | '\\' | '?' | '%' | '*' | ':' | '|' | '"' | '<' | '>' | '=') { '_' } else { c })
+        .map(|c| {
+            if matches!(
+                c,
+                '/' | '\\' | '?' | '%' | '*' | ':' | '|' | '"' | '<' | '>' | '='
+            ) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect()
 }
 
@@ -108,7 +117,10 @@ pub async fn send_to(
         Payload::Files(paths) => {
             for (path, name, parent) in collect_files(paths)? {
                 let size = std::fs::metadata(&path)?.len();
-                let mime = mime_guess::from_path(&path).first_or_octet_stream().essence_str().to_owned();
+                let mime = mime_guess::from_path(&path)
+                    .first_or_octet_stream()
+                    .essence_str()
+                    .to_owned();
                 let payload_id = random_id();
                 intro.file_metadata.push(share::FileMetadata {
                     name: Some(sanitize_name(&name)),
@@ -121,20 +133,33 @@ pub async fn send_to(
                     ..Default::default()
                 });
                 total += size;
-                files.push(OutgoingFile { path, name: sanitize_name(&name), payload_id, size });
+                files.push(OutgoingFile {
+                    path,
+                    name: sanitize_name(&name),
+                    payload_id,
+                    size,
+                });
             }
         }
         Payload::Text(t) | Payload::Url(t) => {
             let is_url = matches!(payload, Payload::Url(_));
             let payload_id = random_id();
             let title: String = if is_url {
-                t.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("Link").to_owned()
+                t.split("://")
+                    .nth(1)
+                    .and_then(|r| r.split('/').next())
+                    .unwrap_or("Link")
+                    .to_owned()
             } else {
                 t.chars().take(40).collect()
             };
             intro.text_metadata.push(share::TextMetadata {
                 text_title: Some(title),
-                r#type: Some(if is_url { text_metadata::Type::Url } else { text_metadata::Type::Text } as i32),
+                r#type: Some(if is_url {
+                    text_metadata::Type::Url
+                } else {
+                    text_metadata::Type::Text
+                } as i32),
                 payload_id: Some(payload_id),
                 size: Some(t.len() as i64),
                 id: Some(random_id()),
@@ -180,12 +205,24 @@ pub async fn send_to(
             Ok::<_, Error>(keys)
         }) => r.map_err(|_| Error::Timeout("connecting securely"))??,
     };
-    on_event(SendEvent::Connected { pin: keys.pin.clone() });
+    on_event(SendEvent::Connected {
+        pin: keys.pin.clone(),
+    });
 
     // --- Encrypted phase ---
     let mut writer = SecureWriter::new(w, keys.sender);
     let mut rx = spawn_reader(r, keys.receiver);
-    let result = run_session(&mut writer, &mut rx, intro, files, text, total, &cancel, &mut on_event).await;
+    let result = run_session(
+        &mut writer,
+        &mut rx,
+        intro,
+        files,
+        text,
+        total,
+        &cancel,
+        &mut on_event,
+    )
+    .await;
     match &result {
         Err(Error::Cancelled) => {
             let _ = writer.send_cancel().await;
@@ -206,7 +243,8 @@ async fn await_connection_response<R: AsyncReadExt + Unpin>(r: &mut R) -> Result
         match v1.r#type() {
             v1_frame::FrameType::ConnectionResponse => {
                 let resp = v1.connection_response.unwrap_or_default();
-                return if resp.response() == conn::connection_response_frame::ResponseStatus::Accept {
+                return if resp.response() == conn::connection_response_frame::ResponseStatus::Accept
+                {
                     Ok(())
                 } else {
                     Err(Error::Rejected(RejectReason::Declined))
@@ -240,7 +278,10 @@ async fn next_sharing(
 }
 
 /// Handles keep-alives/disconnects/cancels; returns sharing frames to the caller.
-async fn handle_common(writer: &mut SecureWriter, item: Incoming) -> Result<Option<share::V1Frame>> {
+async fn handle_common(
+    writer: &mut SecureWriter,
+    item: Incoming,
+) -> Result<Option<share::V1Frame>> {
     match item {
         Incoming::KeepAlive { ack: false } => {
             writer.send_keep_alive(true).await?;
@@ -250,7 +291,9 @@ async fn handle_common(writer: &mut SecureWriter, item: Incoming) -> Result<Opti
         Incoming::Disconnected => Err(Error::Closed),
         Incoming::Error(e) => Err(e),
         Incoming::Bytes { data, .. } => match Incoming::sharing(&data).and_then(|f| f.v1) {
-            Some(v1) if v1.r#type() == share::v1_frame::FrameType::Cancel => Err(Error::CancelledByPeer),
+            Some(v1) if v1.r#type() == share::v1_frame::FrameType::Cancel => {
+                Err(Error::CancelledByPeer)
+            }
             Some(v1) => Ok(Some(v1)),
             None => Ok(None),
         },
@@ -288,7 +331,9 @@ async fn run_session(
     }
 
     writer
-        .send_sharing(&sharing_frame(F::Introduction, |f| f.introduction = Some(intro)))
+        .send_sharing(&sharing_frame(F::Introduction, |f| {
+            f.introduction = Some(intro)
+        }))
         .await?;
     on_event(SendEvent::AwaitingConsent);
 
@@ -302,7 +347,9 @@ async fn run_session(
         Status::Accept => {}
         Status::Reject => return Err(Error::Rejected(RejectReason::Declined)),
         Status::NotEnoughSpace => return Err(Error::Rejected(RejectReason::NotEnoughSpace)),
-        Status::UnsupportedAttachmentType => return Err(Error::Rejected(RejectReason::UnsupportedType)),
+        Status::UnsupportedAttachmentType => {
+            return Err(Error::Rejected(RejectReason::UnsupportedType));
+        }
         Status::TimedOut => return Err(Error::Rejected(RejectReason::TimedOut)),
         Status::Unknown => return Err(Error::Rejected(RejectReason::Unknown)),
     }
@@ -330,17 +377,34 @@ async fn run_session(
             let want = CHUNK_SIZE.min((file.size - offset) as usize);
             let n = fh.read(&mut buf[..want]).await?;
             if n == 0 {
-                return Err(Error::Other(format!("{} shrank while sending", file.path.display())));
+                return Err(Error::Other(format!(
+                    "{} shrank while sending",
+                    file.path.display()
+                )));
             }
             writer
-                .send_file_chunk(file.payload_id, &file.name, file.size as i64, offset as i64, buf[..n].to_vec(), false)
+                .send_file_chunk(
+                    file.payload_id,
+                    &file.name,
+                    file.size as i64,
+                    offset as i64,
+                    buf[..n].to_vec(),
+                    false,
+                )
                 .await?;
             offset += n as u64;
             sent += n as u64;
             on_event(SendEvent::Progress { sent, total });
         }
         writer
-            .send_file_chunk(file.payload_id, &file.name, file.size as i64, offset as i64, Vec::new(), true)
+            .send_file_chunk(
+                file.payload_id,
+                &file.name,
+                file.size as i64,
+                offset as i64,
+                Vec::new(),
+                true,
+            )
             .await?;
     }
 

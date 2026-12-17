@@ -21,8 +21,8 @@ use crate::error::{Error, Result};
 use crate::proto::conn::{OfflineFrame, v1_frame};
 use crate::proto::share::{self, connection_response_frame::Status, text_metadata};
 use crate::transport::{
-    Incoming, SecureWriter, connection_accept, paired_key_encryption, paired_key_result, read_frame, sharing_frame,
-    spawn_reader, write_frame,
+    Incoming, SecureWriter, connection_accept, paired_key_encryption, paired_key_result,
+    read_frame, sharing_frame, spawn_reader, write_frame,
 };
 use crate::types::{FileInfo, LocalDevice, TextKind};
 
@@ -45,12 +45,25 @@ pub struct ReceivedText {
 
 #[derive(Debug, Clone)]
 pub enum ReceiveEvent {
-    Listening { port: u16 },
+    Listening {
+        port: u16,
+    },
     /// Someone wants to send something; call `accept()` or `reject()`.
     Request(IncomingRequest),
-    Progress { id: u64, received: u64, total: u64 },
-    Completed { id: u64, files: Vec<PathBuf>, text: Option<ReceivedText> },
-    Failed { id: u64, error: String },
+    Progress {
+        id: u64,
+        received: u64,
+        total: u64,
+    },
+    Completed {
+        id: u64,
+        files: Vec<PathBuf>,
+        text: Option<ReceivedText>,
+    },
+    Failed {
+        id: u64,
+        error: String,
+    },
 }
 
 /// An incoming transfer awaiting the user's decision. Cheap to clone.
@@ -92,7 +105,11 @@ impl IncomingRequest {
         }
         match self.files.as_slice() {
             [one] => format!("{} ({})", one.name, crate::human_size(one.size)),
-            many => format!("{} files ({})", many.len(), crate::human_size(self.total_size)),
+            many => format!(
+                "{} files ({})",
+                many.len(),
+                crate::human_size(self.total_size)
+            ),
         }
     }
 }
@@ -111,8 +128,15 @@ impl Advertiser {
         let instance = mdns_instance_name(&local.endpoint_id);
         let host = format!("quickie-{}.local.", local.endpoint_id.to_ascii_lowercase());
         let txt = EndpointInfo::new(local.name.clone(), local.device_type).to_txt_value();
-        let info = ServiceInfo::new(SERVICE_TYPE, &instance, &host, "", port, &[("n", txt.as_str())][..])?
-            .enable_addr_auto();
+        let info = ServiceInfo::new(
+            SERVICE_TYPE,
+            &instance,
+            &host,
+            "",
+            port,
+            &[("n", txt.as_str())][..],
+        )?
+        .enable_addr_auto();
         let fullname = info.get_fullname().to_owned();
         daemon.register(info)?;
         Ok(Self { daemon, fullname })
@@ -180,7 +204,10 @@ pub async fn run_receiver(
                 Err(_) if !state.announced => {}
                 Err(e) => {
                     state.cleanup_partial();
-                    let _ = events.send(ReceiveEvent::Failed { id, error: e.to_string() });
+                    let _ = events.send(ReceiveEvent::Failed {
+                        id,
+                        error: e.to_string(),
+                    });
                 }
             }
         });
@@ -225,7 +252,13 @@ fn text_kind(t: text_metadata::Type) -> TextKind {
 fn safe_component(name: &str) -> Option<String> {
     let cleaned: String = name
         .chars()
-        .map(|c| if c == '/' || c == '\\' || c == '\0' || c.is_control() { '_' } else { c })
+        .map(|c| {
+            if c == '/' || c == '\\' || c == '\0' || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     let cleaned = cleaned.trim().trim_start_matches('.').to_owned();
     (!cleaned.is_empty()).then_some(cleaned)
@@ -252,8 +285,14 @@ pub fn unique_path(path: PathBuf) -> PathBuf {
     if !path.exists() {
         return path;
     }
-    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
     let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
     (1..)
         .map(|n| parent.join(format!("{stem} ({n}){ext}")))
@@ -275,7 +314,10 @@ async fn handle_connection(
     let (sender, keys) = timeout(HANDSHAKE_TIMEOUT, async {
         // 1. ConnectionRequest (plaintext) carrying the sender's endpoint info.
         let req = OfflineFrame::decode(read_frame(&mut r).await?.as_slice())?;
-        let request = req.v1.and_then(|v| v.connection_request).ok_or(Error::Protocol("expected a connection request"))?;
+        let request = req
+            .v1
+            .and_then(|v| v.connection_request)
+            .ok_or(Error::Protocol("expected a connection request"))?;
         let mut info = request
             .endpoint_info
             .as_deref()
@@ -359,12 +401,27 @@ async fn handle_connection(
             Incoming::Disconnected => {
                 // Successful transfers return from `finish` before this point, so a
                 // disconnect after announcing means the transfer did not complete.
-                return if state.announced { Err(Error::Closed) } else { Ok(()) };
+                return if state.announced {
+                    Err(Error::Closed)
+                } else {
+                    Ok(())
+                };
             }
             Incoming::Error(e) => return Err(e),
-            Incoming::FileChunk { id: pid, offset, body, last } => {
-                let f = state.files.get_mut(&pid).ok_or(Error::Protocol("chunk for unknown file"))?;
-                let handle = f.handle.as_mut().ok_or(Error::Protocol("file data before consent"))?;
+            Incoming::FileChunk {
+                id: pid,
+                offset,
+                body,
+                last,
+            } => {
+                let f = state
+                    .files
+                    .get_mut(&pid)
+                    .ok_or(Error::Protocol("chunk for unknown file"))?;
+                let handle = f
+                    .handle
+                    .as_mut()
+                    .ok_or(Error::Protocol("file data before consent"))?;
                 if offset as u64 != f.written {
                     return Err(Error::Protocol("unexpected file offset"));
                 }
@@ -375,7 +432,11 @@ async fn handle_connection(
                 f.written += body.len() as u64;
                 received += body.len() as u64;
                 if !body.is_empty() {
-                    let _ = events.send(ReceiveEvent::Progress { id, received, total });
+                    let _ = events.send(ReceiveEvent::Progress {
+                        id,
+                        received,
+                        total,
+                    });
                 }
                 if last {
                     let mut h = f.handle.take().expect("checked above");
@@ -392,11 +453,16 @@ async fn handle_connection(
                 if let Some((tid, kind)) = text_payload
                     && tid == pid
                 {
-                    let text = ReceivedText { kind, content: String::from_utf8_lossy(&data).into_owned() };
+                    let text = ReceivedText {
+                        kind,
+                        content: String::from_utf8_lossy(&data).into_owned(),
+                    };
                     finish(id, state, Some(text), events, &mut writer).await;
                     return Ok(());
                 }
-                let Some(frame) = Incoming::sharing(&data).and_then(|f| f.v1) else { continue };
+                let Some(frame) = Incoming::sharing(&data).and_then(|f| f.v1) else {
+                    continue;
+                };
                 use share::v1_frame::FrameType as F;
                 match frame.r#type() {
                     F::PairedKeyEncryption => writer.send_sharing(&paired_key_result()).await?,
@@ -414,7 +480,15 @@ async fn handle_connection(
                                 size,
                                 mime_type: fm.mime_type().to_owned(),
                             });
-                            state.files.insert(fm.payload_id(), IncomingFile { path, size, written: 0, handle: None });
+                            state.files.insert(
+                                fm.payload_id(),
+                                IncomingFile {
+                                    path,
+                                    size,
+                                    written: 0,
+                                    handle: None,
+                                },
+                            );
                         }
                         let text = intro.text_metadata.first().map(|t| {
                             text_payload = Some((t.payload_id(), text_kind(t.r#type())));
@@ -423,12 +497,14 @@ async fn handle_connection(
                         });
                         if files_info.is_empty() && text.is_none() {
                             // Wi-Fi credentials, apps, streams…: not supported.
-                            writer.send_sharing(&sharing_frame(F::Response, |f| {
-                                f.connection_response = Some(share::ConnectionResponseFrame {
-                                    status: Some(Status::UnsupportedAttachmentType as i32),
-                                    ..Default::default()
-                                });
-                            })).await?;
+                            writer
+                                .send_sharing(&sharing_frame(F::Response, |f| {
+                                    f.connection_response = Some(share::ConnectionResponseFrame {
+                                        status: Some(Status::UnsupportedAttachmentType as i32),
+                                        ..Default::default()
+                                    });
+                                }))
+                                .await?;
                             let _ = writer.disconnect().await;
                             return Ok(());
                         }
@@ -437,7 +513,10 @@ async fn handle_connection(
                         state.announced = true;
                         let _ = events.send(ReceiveEvent::Request(IncomingRequest {
                             id,
-                            sender: sender.name.clone().unwrap_or_else(|| "Unknown device".into()),
+                            sender: sender
+                                .name
+                                .clone()
+                                .unwrap_or_else(|| "Unknown device".into()),
                             device_type: sender.device_type,
                             pin: pin.clone(),
                             files: files_info,
@@ -473,8 +552,14 @@ mod tests {
     #[test]
     fn hostile_names_stay_inside_dir() {
         let dir = Path::new("/tmp/dl");
-        assert_eq!(destination(dir, None, "../../etc/passwd"), dir.join(".._.._etc_passwd".trim_start_matches('.')));
-        assert_eq!(destination(dir, Some("../../x/y"), "a.txt"), dir.join("x/y/a.txt"));
+        assert_eq!(
+            destination(dir, None, "../../etc/passwd"),
+            dir.join(".._.._etc_passwd".trim_start_matches('.'))
+        );
+        assert_eq!(
+            destination(dir, Some("../../x/y"), "a.txt"),
+            dir.join("x/y/a.txt")
+        );
         assert_eq!(destination(dir, Some("/abs"), "..."), dir.join("abs/file"));
         assert!(destination(dir, None, ".bashrc").starts_with(dir));
     }

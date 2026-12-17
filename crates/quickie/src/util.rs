@@ -17,7 +17,11 @@ pub fn open_external(target: &str) {
 
 /// Folder containing the received files (their common parent).
 pub fn reveal_dir(files: &[std::path::PathBuf], fallback: &Path) -> std::path::PathBuf {
-    files.first().and_then(|f| f.parent()).unwrap_or(fallback).to_path_buf()
+    files
+        .first()
+        .and_then(|f| f.parent())
+        .unwrap_or(fallback)
+        .to_path_buf()
 }
 
 /// Shorten a path for display, replacing $HOME with `~`.

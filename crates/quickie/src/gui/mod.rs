@@ -17,7 +17,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use quickie_core::{Device, DeviceType, IncomingRequest, Payload, ReceiveEvent, TextKind, human_size};
+use quickie_core::{
+    Device, DeviceType, IncomingRequest, Payload, ReceiveEvent, TextKind, human_size,
+};
 
 use crate::backend::{Backend, Command, Event};
 use crate::model::{Hint, Model, Transfer, TransferKey, TransferState, describe_payload};
@@ -28,9 +30,38 @@ mod settings_page;
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
-        Send, Smartphone, Laptop, Tablet, Monitor, File, Folder, FilePlus, FolderPlus, X, RefreshCw, Type, Link,
-        Bluetooth, Download, Upload, ExternalLink, Sun, Moon, CircleCheck, CircleX, Radar, Copy, FolderOpen, Plus,
-        Wifi, Settings, Terminal, Power, MousePointerClick, AppWindow, PanelBottom
+        Send,
+        Smartphone,
+        Laptop,
+        Tablet,
+        Monitor,
+        File,
+        Folder,
+        FilePlus,
+        FolderPlus,
+        X,
+        RefreshCw,
+        Type,
+        Link,
+        Bluetooth,
+        Download,
+        Upload,
+        ExternalLink,
+        Sun,
+        Moon,
+        CircleCheck,
+        CircleX,
+        Radar,
+        Copy,
+        FolderOpen,
+        Plus,
+        Wifi,
+        Settings,
+        Terminal,
+        Power,
+        MousePointerClick,
+        AppWindow,
+        PanelBottom
     ]
 );
 
@@ -63,41 +94,58 @@ impl AssetSource for AppAssets {
 struct Runtime(#[allow(dead_code)] tokio::runtime::Runtime);
 impl Global for Runtime {}
 
-pub fn run(rt: tokio::runtime::Runtime, settings: Settings, initial: Vec<PathBuf>, send_mode: bool, open_settings: bool) {
+pub fn run(
+    rt: tokio::runtime::Runtime,
+    settings: Settings,
+    initial: Vec<PathBuf>,
+    send_mode: bool,
+    open_settings: bool,
+) {
     let handle = rt.handle().clone();
-    gpui_kit::application().with_assets(AppAssets).run(move |cx| {
-        cx.set_global(Runtime(rt));
-        gpui_kit::init(cx);
+    gpui_kit::application()
+        .with_assets(AppAssets)
+        .run(move |cx| {
+            cx.set_global(Runtime(rt));
+            gpui_kit::init(cx);
 
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(480.), px(760.)), cx))),
-            window_min_size: Some(size(px(360.), px(480.))),
-            titlebar: Some(TitlebarOptions {
-                title: Some(if send_mode { "Send with Quick Share".into() } else { "Quickie".into() }),
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(480.), px(760.)),
+                    cx,
+                ))),
+                window_min_size: Some(size(px(360.), px(480.))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some(if send_mode {
+                        "Send with Quick Share".into()
+                    } else {
+                        "Quickie".into()
+                    }),
+                    ..Default::default()
+                }),
+                app_id: Some("quickie".into()),
                 ..Default::default()
-            }),
-            app_id: Some("quickie".into()),
-            ..Default::default()
-        };
-        gpui_kit::open_window(options, cx, move |window, cx| {
-            Theme::sync_system_appearance(Some(window), cx);
-            cx.new(|cx| {
-                let mut view = QuickieView::new(window, cx, &handle, settings, initial, send_mode);
-                if open_settings {
-                    view.page = Page::Settings;
-                }
-                view
+            };
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                Theme::sync_system_appearance(Some(window), cx);
+                cx.new(|cx| {
+                    let mut view =
+                        QuickieView::new(window, cx, &handle, settings, initial, send_mode);
+                    if open_settings {
+                        view.page = Page::Settings;
+                    }
+                    view
+                })
             })
-        })
-        .detach_and_log_err(cx);
+            .detach_and_log_err(cx);
 
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
-    });
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+        });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -144,20 +192,27 @@ impl QuickieView {
             backend.command(Command::SetReceiving(true));
         }
 
-        let text_input = cx.new(|cx| InputState::new(window, cx).placeholder("Text or a link to send…"));
+        let text_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Text or a link to send…"));
         let sub = cx.subscribe_in(&text_input, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.add_text(window, cx);
             }
         });
 
-        let name_input = cx.new(|cx| InputState::new(window, cx).default_value(settings.device_name.clone()));
+        let name_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(settings.device_name.clone()));
         let port_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("any")
-                .default_value(if settings.port == 0 { String::new() } else { settings.port.to_string() })
+                .default_value(if settings.port == 0 {
+                    String::new()
+                } else {
+                    settings.port.to_string()
+                })
         });
-        let addr_input = cx.new(|cx| InputState::new(window, cx).placeholder("IP:port, e.g. 192.168.1.20:40123"));
+        let addr_input = cx
+            .new(|cx| InputState::new(window, cx).placeholder("IP:port, e.g. 192.168.1.20:40123"));
         let sub_name = cx.subscribe_in(&name_input, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 this.save_identity(window, cx);
@@ -177,7 +232,10 @@ impl QuickieView {
         // Pump backend events into the view on the UI thread.
         let pump = cx.spawn_in(window, async move |this, cx| {
             while let Some(ev) = events.recv().await {
-                if this.update_in(cx, |this, window, cx| this.on_backend(ev, window, cx)).is_err() {
+                if this
+                    .update_in(cx, |this, window, cx| this.on_backend(ev, window, cx))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -212,7 +270,8 @@ impl QuickieView {
             return;
         }
         self.texts.push(value);
-        self.text_input.update(cx, |state, cx| state.set_value("", window, cx));
+        self.text_input
+            .update(cx, |state, cx| state.set_value("", window, cx));
         cx.notify();
     }
 
@@ -221,7 +280,11 @@ impl QuickieView {
             files: !directories,
             directories,
             multiple: true,
-            prompt: Some(if directories { "Add folders".into() } else { "Add files".into() }),
+            prompt: Some(if directories {
+                "Add folders".into()
+            } else {
+                "Add files".into()
+            }),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
@@ -246,7 +309,10 @@ impl QuickieView {
         // Include whatever is typed but not yet added.
         self.add_text(window, cx);
         if !self.has_payload() {
-            window.push_notification(Notification::warning("Add files or text to send first."), cx);
+            window.push_notification(
+                Notification::warning("Add files or text to send first."),
+                cx,
+            );
             return;
         }
         let mut payloads = Vec::new();
@@ -288,7 +354,10 @@ impl QuickieView {
                 };
                 self.send_to(device, window, cx);
             }
-            Err(_) => window.push_notification(Notification::warning("Enter an address like 192.168.1.20:40123"), cx),
+            Err(_) => window.push_notification(
+                Notification::warning("Enter an address like 192.168.1.20:40123"),
+                cx,
+            ),
         }
     }
 
@@ -296,7 +365,8 @@ impl QuickieView {
 
     fn on_backend(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         // A request that ends while its dialog is open (sender cancelled): close it.
-        if let Event::Receive(ReceiveEvent::Failed { id, .. } | ReceiveEvent::Completed { id, .. }) = &ev
+        if let Event::Receive(ReceiveEvent::Failed { id, .. } | ReceiveEvent::Completed { id, .. }) =
+            &ev
             && let Some(dialog) = self.dialogs.remove(id)
         {
             window.close_dialog_by_id(dialog, cx);
@@ -308,7 +378,9 @@ impl QuickieView {
             match hint {
                 Hint::Incoming(req) => self.ask(req, window, cx),
                 Hint::AutoAccepted(req) => window.push_notification(
-                    Notification::info(req.summary()).title(format!("Receiving from {}", req.sender)).in_app_and_system(),
+                    Notification::info(req.summary())
+                        .title(format!("Receiving from {}", req.sender))
+                        .in_app_and_system(),
                     cx,
                 ),
                 Hint::Received(key) => self.on_received(key, window, cx),
@@ -320,10 +392,19 @@ impl QuickieView {
 
     fn ask(&mut self, req: IncomingRequest, window: &mut Window, cx: &mut Context<Self>) {
         let title = format!("{} wants to share", req.sender);
-        let body = format!("{}\n\nPIN {} — make sure it matches the other device.", req.summary(), req.pin);
+        let body = format!(
+            "{}\n\nPIN {} — make sure it matches the other device.",
+            req.summary(),
+            req.pin
+        );
         // The dialog is the in-app prompt; the system notification reaches the
         // user when the window is in the background.
-        window.push_notification(Notification::info(req.summary()).title(title.clone()).system(), cx);
+        window.push_notification(
+            Notification::info(req.summary())
+                .title(title.clone())
+                .system(),
+            cx,
+        );
         let view = cx.entity().downgrade();
         let id = req.id;
         let dialog = window.open_alert_dialog(cx, move |alert, _, _| {
@@ -362,7 +443,9 @@ impl QuickieView {
     }
 
     fn on_received(&mut self, key: TransferKey, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(t) = self.model.transfer(key) else { return };
+        let Some(t) = self.model.transfer(key) else {
+            return;
+        };
         let note = match &t.text {
             Some(text) if text.kind == TextKind::Url => {
                 Notification::success(text.content.clone()).title(format!("Link from {}", t.peer))
@@ -371,24 +454,39 @@ impl QuickieView {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.content.clone()));
                 Notification::success("Copied to clipboard").title(format!("Text from {}", t.peer))
             }
-            None => Notification::success(t.status_line()).title(format!("Received from {}", t.peer)),
+            None => {
+                Notification::success(t.status_line()).title(format!("Received from {}", t.peer))
+            }
         };
         window.push_notification(note.in_app_and_system(), cx);
     }
 
-    fn on_sent(&mut self, peer: String, error: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_sent(
+        &mut self,
+        peer: String,
+        error: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match &error {
             None => window.push_notification(Notification::success(format!("Sent to {peer}")), cx),
-            Some(e) => window.push_notification(Notification::error(e.clone()).title(format!("Couldn't send to {peer}")), cx),
+            Some(e) => window.push_notification(
+                Notification::error(e.clone()).title(format!("Couldn't send to {peer}")),
+                cx,
+            ),
         }
         // From the file manager: close shortly after everything went through.
         if self.send_mode && !self.send_mode_jobs.is_empty() {
             let all_ok = self.send_mode_jobs.iter().all(|job| {
-                self.model.transfer(TransferKey::Out(*job)).is_some_and(|t| t.state == TransferState::Done)
+                self.model
+                    .transfer(TransferKey::Out(*job))
+                    .is_some_and(|t| t.state == TransferState::Done)
             });
             if all_ok {
                 cx.spawn(async move |_, cx| {
-                    cx.background_executor().timer(Duration::from_millis(1500)).await;
+                    cx.background_executor()
+                        .timer(Duration::from_millis(1500))
+                        .await;
                     cx.update(|cx| cx.quit());
                 })
                 .detach();
@@ -418,7 +516,13 @@ impl QuickieView {
                     .flex_1()
                     .min_w_0()
                     .child(div().font_semibold().child("Quickie"))
-                    .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(subtitle)),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .truncate()
+                            .child(subtitle),
+                    ),
             )
             .when(!self.send_mode, |this| {
                 this.child(
@@ -438,10 +542,22 @@ impl QuickieView {
                     Button::new("settings")
                         .ghost()
                         .small()
-                        .icon(if on_settings { IconName::X } else { IconName::Settings })
-                        .tooltip(if on_settings { "Close settings" } else { "Settings" })
+                        .icon(if on_settings {
+                            IconName::X
+                        } else {
+                            IconName::Settings
+                        })
+                        .tooltip(if on_settings {
+                            "Close settings"
+                        } else {
+                            "Settings"
+                        })
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.page = if this.page == Page::Main { Page::Settings } else { Page::Main };
+                            this.page = if this.page == Page::Main {
+                                Page::Settings
+                            } else {
+                                Page::Main
+                            };
                             cx.notify();
                         })),
                 )
@@ -450,10 +566,18 @@ impl QuickieView {
                 Button::new("theme")
                     .ghost()
                     .small()
-                    .icon(if is_dark { IconName::Sun } else { IconName::Moon })
+                    .icon(if is_dark {
+                        IconName::Sun
+                    } else {
+                        IconName::Moon
+                    })
                     .tooltip("Toggle dark mode")
                     .on_click(move |_, window, cx| {
-                        let mode = if is_dark { ThemeMode::Light } else { ThemeMode::Dark };
+                        let mode = if is_dark {
+                            ThemeMode::Light
+                        } else {
+                            ThemeMode::Dark
+                        };
                         Theme::change(mode, Some(window), cx);
                     }),
             )
@@ -464,10 +588,13 @@ impl QuickieView {
     }
 
     fn section_title(label: &'static str, cx: &App) -> Div {
-        h_flex()
-            .justify_between()
-            .items_center()
-            .child(div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(label.to_uppercase()))
+        h_flex().justify_between().items_center().child(
+            div()
+                .text_xs()
+                .font_semibold()
+                .text_color(cx.theme().muted_foreground)
+                .child(label.to_uppercase()),
+        )
     }
 
     fn render_payload(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -477,16 +604,25 @@ impl QuickieView {
 
         let mut items = v_flex().gap_1();
         for (i, path) in self.files.iter().enumerate() {
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
             let is_dir = path.is_dir();
             let detail = if is_dir {
                 "folder".to_string()
             } else {
-                std::fs::metadata(path).map(|m| human_size(m.len())).unwrap_or_default()
+                std::fs::metadata(path)
+                    .map(|m| human_size(m.len()))
+                    .unwrap_or_default()
             };
             items = items.child(item_row(
                 SharedString::from(format!("file-{i}")),
-                if is_dir { IconName::Folder } else { IconName::File },
+                if is_dir {
+                    IconName::Folder
+                } else {
+                    IconName::File
+                },
                 name,
                 detail,
                 cx.listener(move |this, _, _, cx| {
@@ -502,8 +638,16 @@ impl QuickieView {
             let is_url = text.starts_with("http://") || text.starts_with("https://");
             items = items.child(item_row(
                 SharedString::from(format!("text-{i}")),
-                if is_url { IconName::Link } else { IconName::Type },
-                describe_payload(&if is_url { Payload::Url(text.clone()) } else { Payload::Text(text.clone()) }),
+                if is_url {
+                    IconName::Link
+                } else {
+                    IconName::Type
+                },
+                describe_payload(&if is_url {
+                    Payload::Url(text.clone())
+                } else {
+                    Payload::Text(text.clone())
+                }),
                 if is_url { "link".into() } else { "text".into() },
                 cx.listener(move |this, _, _, cx| {
                     if i < this.texts.len() {
@@ -527,7 +671,9 @@ impl QuickieView {
                     .border_1()
                     .border_dashed()
                     .border_color(border)
-                    .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(drop_bg).border_color(drop_bg))
+                    .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                        style.bg(drop_bg).border_color(drop_bg)
+                    })
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                         for p in paths.paths() {
                             if !this.files.contains(p) {
@@ -602,7 +748,13 @@ impl QuickieView {
                     .items_center()
                     .gap_2()
                     .text_color(muted)
-                    .child(h_flex().gap_2().items_center().child(Icon::new(IconName::Radar).size_4()).child("Looking for devices…"))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(Icon::new(IconName::Radar).size_4())
+                            .child("Looking for devices…"),
+                    )
                     .child(div().text_xs().text_center().child(hint)),
             );
         }
@@ -620,7 +772,8 @@ impl QuickieView {
                     .hover(move |s| s.bg(hover_bg))
                     .when(can_send, |this| this.cursor_pointer())
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        if this.has_payload() || !this.text_input.read(cx).value().trim().is_empty() {
+                        if this.has_payload() || !this.text_input.read(cx).value().trim().is_empty()
+                        {
                             this.send_to(d.clone(), window, cx);
                         }
                     }))
@@ -630,7 +783,12 @@ impl QuickieView {
                             .flex_1()
                             .min_w_0()
                             .child(div().font_medium().truncate().child(device.name.clone()))
-                            .child(div().text_xs().text_color(muted).child(device.device_type.label())),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(device.device_type.label()),
+                            ),
                     )
                     .child(
                         Button::new(SharedString::from(format!("send-{}", device.endpoint_id)))
@@ -639,7 +797,9 @@ impl QuickieView {
                             .icon(IconName::Send)
                             .label("Send")
                             .disabled(!can_send)
-                            .on_click(cx.listener(move |this, _, window, cx| this.send_to(d2.clone(), window, cx))),
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.send_to(d2.clone(), window, cx)
+                            })),
                     ),
             );
         }
@@ -656,7 +816,9 @@ impl QuickieView {
                         .icon(IconName::Send)
                         .tooltip("Send to this address (device not discovered)")
                         .disabled(!can_send)
-                        .on_click(cx.listener(|this, _, window, cx| this.send_to_address(window, cx))),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.send_to_address(window, cx)),
+                        ),
                 ),
         );
         v_flex()
@@ -685,18 +847,20 @@ impl QuickieView {
         }
         v_flex()
             .gap_2()
-            .child(Self::section_title("Transfers", cx).when(any_finished, |this| {
-                this.child(
-                    Button::new("clear")
-                        .ghost()
-                        .xsmall()
-                        .label("Clear")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.model.clear_finished();
-                            cx.notify();
-                        })),
-                )
-            }))
+            .child(
+                Self::section_title("Transfers", cx).when(any_finished, |this| {
+                    this.child(
+                        Button::new("clear")
+                            .ghost()
+                            .xsmall()
+                            .label("Clear")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.model.clear_finished();
+                                cx.notify();
+                            })),
+                    )
+                }),
+            )
             .child(list)
     }
 
@@ -724,7 +888,9 @@ impl QuickieView {
                         .xsmall()
                         .icon(IconName::X)
                         .tooltip("Cancel")
-                        .on_click(cx.listener(move |this, _, _, _| this.backend.command(Command::Cancel { job }))),
+                        .on_click(cx.listener(move |this, _, _, _| {
+                            this.backend.command(Command::Cancel { job })
+                        })),
                 );
             }
             (TransferState::Done, TransferKey::In(_)) => {
@@ -738,7 +904,11 @@ impl QuickieView {
                             .tooltip("Copy")
                             .on_click({
                                 let content = text.content.clone();
-                                move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(content.clone()))
+                                move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        content.clone(),
+                                    ))
+                                }
                             }),
                     );
                     if is_url {
@@ -796,9 +966,13 @@ impl QuickieView {
                     .gap_2()
                     .items_center()
                     .child(
-                        Icon::new(if t.outgoing() { IconName::Upload } else { IconName::Download })
-                            .size_4()
-                            .text_color(status_color),
+                        Icon::new(if t.outgoing() {
+                            IconName::Upload
+                        } else {
+                            IconName::Download
+                        })
+                        .size_4()
+                        .text_color(status_color),
                     )
                     .child(
                         v_flex()
@@ -810,12 +984,21 @@ impl QuickieView {
                                     .child(div().font_medium().child(t.peer.clone()))
                                     .child(div().text_color(muted).truncate().child(details)),
                             )
-                            .child(div().text_xs().text_color(status_color).truncate().child(t.status_line())),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(status_color)
+                                    .truncate()
+                                    .child(t.status_line()),
+                            ),
                     )
                     .child(actions),
             )
             .when(t.state == TransferState::Transferring, |this| {
-                this.child(Progress::new(SharedString::from(format!("progress-{id_str}"))).value(t.fraction() * 100.0))
+                this.child(
+                    Progress::new(SharedString::from(format!("progress-{id_str}")))
+                        .value(t.fraction() * 100.0),
+                )
             })
     }
 }
@@ -844,7 +1027,14 @@ fn item_row(
         .child(Icon::new(icon).size_4().text_color(muted))
         .child(div().flex_1().min_w_0().text_sm().truncate().child(name))
         .child(div().text_xs().text_color(muted).child(detail))
-        .child(Button::new(id).ghost().xsmall().icon(IconName::X).tooltip("Remove").on_click(on_remove))
+        .child(
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .icon(IconName::X)
+                .tooltip("Remove")
+                .on_click(on_remove),
+        )
 }
 
 impl Render for QuickieView {
@@ -857,15 +1047,22 @@ impl Render for QuickieView {
             .text_color(fg)
             .child(self.render_header(window, cx))
             .child(
-                div().id("content").flex_1().min_h_0().overflow_y_scroll().child(
-                    v_flex().p_4().gap_5().map(|this| match self.page {
-                        Page::Settings => this.child(self.render_settings(cx)),
-                        Page::Main => this
-                            .child(self.render_payload(cx))
-                            .child(self.render_devices(cx))
-                            .when(!self.model.transfers.is_empty(), |this| this.child(self.render_transfers(cx))),
-                    }),
-                ),
+                div()
+                    .id("content")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(v_flex().p_4().gap_5().map(|this| {
+                        match self.page {
+                            Page::Settings => this.child(self.render_settings(cx)),
+                            Page::Main => this
+                                .child(self.render_payload(cx))
+                                .child(self.render_devices(cx))
+                                .when(!self.model.transfers.is_empty(), |this| {
+                                    this.child(self.render_transfers(cx))
+                                }),
+                        }
+                    })),
             )
     }
 }

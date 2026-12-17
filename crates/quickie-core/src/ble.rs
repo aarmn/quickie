@@ -9,8 +9,8 @@ use tokio_util::sync::CancellationToken;
 
 /// Service data for UUID 0xFE2C announcing "a device nearby wants to share".
 const SERVICE_DATA: [u8; 24] = [
-    0xfc, 0x12, 0x8e, 0x01, 0x42, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xbf, 0x2d, 0x5b, 0xa0, 0xe1,
-    0xd8, 0x75, 0x24, 0xca, 0x00,
+    0xfc, 0x12, 0x8e, 0x01, 0x42, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xbf, 0x2d,
+    0x5b, 0xa0, 0xe1, 0xd8, 0x75, 0x24, 0xca, 0x00,
 ];
 
 fn sharing_uuid() -> uuid::Uuid {
@@ -23,7 +23,9 @@ pub async fn advertise_wakeup(cancel: CancellationToken) -> crate::Result<()> {
     let session = bluer::Session::new().await.map_err(err)?;
     let adapter = session.default_adapter().await.map_err(err)?;
     if !adapter.is_powered().await.map_err(err)? {
-        return Err(crate::Error::Other("Bluetooth adapter is powered off".into()));
+        return Err(crate::Error::Other(
+            "Bluetooth adapter is powered off".into(),
+        ));
     }
     let adv = Advertisement {
         advertisement_type: Type::Broadcast,

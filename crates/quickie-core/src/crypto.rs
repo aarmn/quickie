@@ -15,11 +15,13 @@ use sha2::{Digest, Sha256, Sha512};
 
 use crate::error::{Error, Result};
 use crate::proto::securegcm::{
-    self, DeviceToDeviceMessage, GcmMetadata, Ukey2ClientFinished, Ukey2ClientInit, Ukey2HandshakeCipher,
-    Ukey2Message, Ukey2ServerInit, ukey2_client_init::CipherCommitment, ukey2_message,
+    self, DeviceToDeviceMessage, GcmMetadata, Ukey2ClientFinished, Ukey2ClientInit,
+    Ukey2HandshakeCipher, Ukey2Message, Ukey2ServerInit, ukey2_client_init::CipherCommitment,
+    ukey2_message,
 };
 use crate::proto::securemessage::{
-    EcP256PublicKey, EncScheme, GenericPublicKey, Header, HeaderAndBody, PublicKeyType, SecureMessage, SigScheme,
+    EcP256PublicKey, EncScheme, GenericPublicKey, Header, HeaderAndBody, PublicKeyType,
+    SecureMessage, SigScheme,
 };
 
 pub const NEXT_PROTOCOL: &str = "AES_256_CBC-HMAC_SHA256";
@@ -53,7 +55,11 @@ fn signed_be(bytes: &[u8]) -> Vec<u8> {
 
 /// Normalize a two's-complement coordinate back to exactly 32 bytes.
 fn coord32(bytes: &[u8]) -> Result<[u8; 32]> {
-    let trimmed = if bytes.len() > 32 { &bytes[bytes.len() - 32..] } else { bytes };
+    let trimmed = if bytes.len() > 32 {
+        &bytes[bytes.len() - 32..]
+    } else {
+        bytes
+    };
     let mut out = [0u8; 32];
     out[32 - trimmed.len()..].copy_from_slice(trimmed);
     Ok(out)
@@ -74,11 +80,14 @@ fn encode_public_key(pk: &PublicKey) -> Vec<u8> {
 
 fn decode_public_key(bytes: &[u8]) -> Result<PublicKey> {
     let gpk = GenericPublicKey::decode(bytes)?;
-    let ec = gpk.ec_p256_public_key.ok_or(Error::Protocol("peer key is not P-256"))?;
+    let ec = gpk
+        .ec_p256_public_key
+        .ok_or(Error::Protocol("peer key is not P-256"))?;
     let x = coord32(&ec.x)?;
     let y = coord32(&ec.y)?;
     let point = EncodedPoint::from_affine_coordinates(&x.into(), &y.into(), false);
-    Option::from(PublicKey::from_encoded_point(&point)).ok_or(Error::Protocol("invalid peer public key"))
+    Option::from(PublicKey::from_encoded_point(&point))
+        .ok_or(Error::Protocol("invalid peer public key"))
 }
 
 /// Derive the PIN shown to users from the UKEY2 auth string.
@@ -93,7 +102,11 @@ pub fn pin_from_auth_string(auth: &[u8]) -> String {
 }
 
 fn wrap_ukey(kind: ukey2_message::Type, data: Vec<u8>) -> Vec<u8> {
-    Ukey2Message { message_type: Some(kind as i32), message_data: Some(data) }.encode_to_vec()
+    Ukey2Message {
+        message_type: Some(kind as i32),
+        message_data: Some(data),
+    }
+    .encode_to_vec()
 }
 
 fn unwrap_ukey(raw: &[u8], expected: ukey2_message::Type) -> Result<Vec<u8>> {
@@ -118,8 +131,13 @@ pub struct Ukey2Client {
 impl Ukey2Client {
     pub fn new() -> Self {
         let secret = EphemeralSecret::random(&mut OsRng);
-        let finish_inner = Ukey2ClientFinished { public_key: Some(encode_public_key(&secret.public_key())) };
-        let client_finish = wrap_ukey(ukey2_message::Type::ClientFinish, finish_inner.encode_to_vec());
+        let finish_inner = Ukey2ClientFinished {
+            public_key: Some(encode_public_key(&secret.public_key())),
+        };
+        let client_finish = wrap_ukey(
+            ukey2_message::Type::ClientFinish,
+            finish_inner.encode_to_vec(),
+        );
         let commitment = Sha512::digest(&client_finish).to_vec();
         let init = Ukey2ClientInit {
             version: Some(1),
@@ -131,7 +149,11 @@ impl Ukey2Client {
             next_protocol: Some(NEXT_PROTOCOL.into()),
         };
         let client_init = wrap_ukey(ukey2_message::Type::ClientInit, init.encode_to_vec());
-        Self { secret, client_init, client_finish }
+        Self {
+            secret,
+            client_init,
+            client_finish,
+        }
     }
 
     /// Process the raw ServerInit frame and derive session keys.
@@ -149,7 +171,12 @@ impl Ukey2Client {
         }
         let peer = decode_public_key(init.public_key())?;
         let shared = self.secret.diffie_hellman(&peer);
-        Ok(SessionKeys::derive(shared.raw_secret_bytes(), &self.client_init, server_init_raw, Role::Client))
+        Ok(SessionKeys::derive(
+            shared.raw_secret_bytes(),
+            &self.client_init,
+            server_init_raw,
+            Role::Client,
+        ))
     }
 }
 
@@ -199,7 +226,12 @@ impl Ukey2Server {
             }
             .encode_to_vec(),
         );
-        Ok(Self { secret, commitment, client_init: client_init_raw.to_vec(), server_init })
+        Ok(Self {
+            secret,
+            commitment,
+            client_init: client_init_raw.to_vec(),
+            server_init,
+        })
     }
 
     /// Verify the ClientFinished commitment and derive session keys.
@@ -211,7 +243,12 @@ impl Ukey2Server {
         let fin = Ukey2ClientFinished::decode(data.as_slice())?;
         let peer = decode_public_key(fin.public_key())?;
         let shared = self.secret.diffie_hellman(&peer);
-        Ok(SessionKeys::derive(shared.raw_secret_bytes(), &self.client_init, &self.server_init, Role::Server))
+        Ok(SessionKeys::derive(
+            shared.raw_secret_bytes(),
+            &self.client_init,
+            &self.server_init,
+            Role::Server,
+        ))
     }
 }
 
@@ -255,8 +292,16 @@ impl SessionKeys {
         Self {
             pin: pin_from_auth_string(&auth_string),
             auth_string,
-            sender: Sealer { enc_key: send.0, mac_key: send.1, seq: 0 },
-            receiver: Opener { dec_key: recv.0, mac_key: recv.1, seq: 0 },
+            sender: Sealer {
+                enc_key: send.0,
+                mac_key: send.1,
+                seq: 0,
+            },
+            receiver: Opener {
+                dec_key: recv.0,
+                mac_key: recv.1,
+                seq: 0,
+            },
         }
     }
 }
@@ -271,7 +316,10 @@ pub struct Sealer {
 impl Sealer {
     pub fn seal(&mut self, plaintext: &[u8]) -> Vec<u8> {
         self.seq += 1;
-        let d2d = DeviceToDeviceMessage { message: Some(plaintext.to_vec()), sequence_number: Some(self.seq) };
+        let d2d = DeviceToDeviceMessage {
+            message: Some(plaintext.to_vec()),
+            sequence_number: Some(self.seq),
+        };
         let iv = random_bytes::<16>();
         let body = cbc::Encryptor::<Aes256>::new(&self.enc_key.into(), &iv.into())
             .encrypt_padded_vec_mut::<Pkcs7>(&d2d.encode_to_vec());
@@ -281,8 +329,11 @@ impl Sealer {
                 encryption_scheme: EncScheme::Aes256Cbc as i32,
                 iv: Some(iv.to_vec()),
                 public_metadata: Some(
-                    GcmMetadata { r#type: securegcm::Type::DeviceToDeviceMessage as i32, version: Some(1) }
-                        .encode_to_vec(),
+                    GcmMetadata {
+                        r#type: securegcm::Type::DeviceToDeviceMessage as i32,
+                        version: Some(1),
+                    }
+                    .encode_to_vec(),
                 ),
                 ..Default::default()
             },
@@ -291,7 +342,11 @@ impl Sealer {
         .encode_to_vec();
         let mut mac = HmacSha256::new_from_slice(&self.mac_key).expect("any key length works");
         mac.update(&header_and_body);
-        SecureMessage { header_and_body, signature: mac.finalize().into_bytes().to_vec() }.encode_to_vec()
+        SecureMessage {
+            header_and_body,
+            signature: mac.finalize().into_bytes().to_vec(),
+        }
+        .encode_to_vec()
     }
 }
 
@@ -307,9 +362,14 @@ impl Opener {
         let sm = SecureMessage::decode(raw)?;
         let mut mac = HmacSha256::new_from_slice(&self.mac_key).expect("any key length works");
         mac.update(&sm.header_and_body);
-        mac.verify_slice(&sm.signature).map_err(|_| Error::Protocol("bad message signature"))?;
+        mac.verify_slice(&sm.signature)
+            .map_err(|_| Error::Protocol("bad message signature"))?;
         let hb = HeaderAndBody::decode(sm.header_and_body.as_slice())?;
-        let iv: [u8; 16] = hb.header.iv().try_into().map_err(|_| Error::Protocol("bad IV length"))?;
+        let iv: [u8; 16] = hb
+            .header
+            .iv()
+            .try_into()
+            .map_err(|_| Error::Protocol("bad IV length"))?;
         let plain = cbc::Decryptor::<Aes256>::new(&self.dec_key.into(), &iv.into())
             .decrypt_padded_vec_mut::<Pkcs7>(&hb.body)
             .map_err(|_| Error::Protocol("bad padding"))?;

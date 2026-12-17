@@ -31,7 +31,12 @@ impl Discovery {
     pub fn start(ignore_endpoint: Option<String>) -> Result<Self> {
         let daemon = ServiceDaemon::new()?;
         let rx = daemon.browse(SERVICE_TYPE)?;
-        Ok(Self { daemon, rx, ignore_endpoint, known: HashMap::new() })
+        Ok(Self {
+            daemon,
+            rx,
+            ignore_endpoint,
+            known: HashMap::new(),
+        })
     }
 
     pub async fn next(&mut self) -> Option<DiscoveryEvent> {
@@ -54,8 +59,15 @@ impl Discovery {
                 let ep = EndpointInfo::parse(&raw)?;
                 // Short records carry no name: fall back to the mDNS host name.
                 let name = ep.name.unwrap_or_else(|| {
-                    let host = info.get_hostname().trim_end_matches('.').trim_end_matches(".local");
-                    if host.is_empty() { format!("Device {endpoint_id}") } else { host.to_owned() }
+                    let host = info
+                        .get_hostname()
+                        .trim_end_matches('.')
+                        .trim_end_matches(".local");
+                    if host.is_empty() {
+                        format!("Device {endpoint_id}")
+                    } else {
+                        host.to_owned()
+                    }
                 });
                 let port = info.get_port();
                 let addresses: Vec<SocketAddr> = info
@@ -63,14 +75,21 @@ impl Discovery {
                     .iter()
                     .map(|a| match a {
                         ScopedIp::V4(v4) => SocketAddr::new((*v4.addr()).into(), port),
-                        ScopedIp::V6(v6) => SocketAddrV6::new(*v6.addr(), port, 0, v6.scope_id().index).into(),
+                        ScopedIp::V6(v6) => {
+                            SocketAddrV6::new(*v6.addr(), port, 0, v6.scope_id().index).into()
+                        }
                         other => SocketAddr::new(other.to_ip_addr(), port),
                     })
                     .collect();
                 let device = self
                     .known
                     .entry(endpoint_id.clone())
-                    .or_insert_with(|| Device { endpoint_id, name: name.clone(), device_type: ep.device_type, addresses: vec![] });
+                    .or_insert_with(|| Device {
+                        endpoint_id,
+                        name: name.clone(),
+                        device_type: ep.device_type,
+                        addresses: vec![],
+                    });
                 // A changed port means the receiver restarted: old addresses are stale.
                 if device.addresses.first().is_some_and(|a| a.port() != port) {
                     device.addresses.clear();

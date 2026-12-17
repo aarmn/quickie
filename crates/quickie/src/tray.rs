@@ -24,7 +24,9 @@ struct QuickieTray {
 
 static ICON: LazyLock<Vec<ksni::Icon>> = LazyLock::new(|| {
     let decode = || -> Option<ksni::Icon> {
-        let decoder = png::Decoder::new(std::io::Cursor::new(&include_bytes!("../../../assets/quickie-64.png")[..]));
+        let decoder = png::Decoder::new(std::io::Cursor::new(
+            &include_bytes!("../../../assets/quickie-64.png")[..],
+        ));
         let mut reader = decoder.read_info().ok()?;
         let mut buf = vec![0; reader.output_buffer_size()?];
         let info = reader.next_frame(&mut buf).ok()?;
@@ -35,7 +37,11 @@ static ICON: LazyLock<Vec<ksni::Icon>> = LazyLock::new(|| {
         for px in data.as_chunks_mut::<4>().0 {
             px.rotate_right(1); // RGBA → ARGB (network byte order)
         }
-        Some(ksni::Icon { width: info.width as i32, height: info.height as i32, data })
+        Some(ksni::Icon {
+            width: info.width as i32,
+            height: info.height as i32,
+            data,
+        })
     };
     decode().into_iter().collect()
 });
@@ -46,7 +52,11 @@ impl QuickieTray {
     fn open_window(&mut self, extra: &[&str]) {
         let exe = std::env::current_exe().unwrap_or_else(|_| "quickie".into());
         let was_receiving = self.receiving;
-        match std::process::Command::new(exe).arg("gui").args(extra).spawn() {
+        match std::process::Command::new(exe)
+            .arg("gui")
+            .args(extra)
+            .spawn()
+        {
             Ok(mut child) => {
                 if was_receiving {
                     self.paused_for_window = true;
@@ -84,7 +94,11 @@ impl ksni::Tray for QuickieTray {
     }
 
     fn status(&self) -> ksni::Status {
-        if self.receiving { ksni::Status::Active } else { ksni::Status::Passive }
+        if self.receiving {
+            ksni::Status::Active
+        } else {
+            ksni::Status::Passive
+        }
     }
 
     fn tool_tip(&self) -> ksni::ToolTip {
@@ -101,7 +115,12 @@ impl ksni::Tray for QuickieTray {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         vec![
-            StandardItem { label: self.status_line(), enabled: false, ..Default::default() }.into(),
+            StandardItem {
+                label: self.status_line(),
+                enabled: false,
+                ..Default::default()
+            }
+            .into(),
             MenuItem::Separator,
             CheckmarkItem {
                 label: "Receive".into(),
@@ -172,10 +191,9 @@ pub async fn run(settings: Settings) -> Result<()> {
         download_dir: settings.download_dir.clone(),
         paused_for_window: false,
     };
-    let handle = tray
-        .spawn()
-        .await
-        .context("no system tray available (needs a StatusNotifierItem host such as KDE Plasma's panel)")?;
+    let handle = tray.spawn().await.context(
+        "no system tray available (needs a StatusNotifierItem host such as KDE Plasma's panel)",
+    )?;
     eprintln!("Quickie is in the system tray. Ctrl-C to quit.");
 
     let mut model = Model::default();

@@ -15,7 +15,10 @@ pub mod location {
         }
         pub mod proto {
             pub mod sharing {
-                include!(concat!(env!("OUT_DIR"), "/location.nearby.proto.sharing.rs"));
+                include!(concat!(
+                    env!("OUT_DIR"),
+                    "/location.nearby.proto.sharing.rs"
+                ));
             }
         }
     }

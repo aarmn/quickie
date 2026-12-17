@@ -68,11 +68,19 @@ impl Transfer {
             TransferState::Done => match (&self.text, self.saved.len()) {
                 (Some(_), _) => "Received".into(),
                 (None, 1) => format!("Saved to {}", crate::util::tilde(&self.saved[0])),
-                (None, n) => format!("{n} files saved to {}", crate::util::tilde(&crate::util::reveal_dir(&self.saved, std::path::Path::new(".")))),
+                (None, n) => format!(
+                    "{n} files saved to {}",
+                    crate::util::tilde(&crate::util::reveal_dir(
+                        &self.saved,
+                        std::path::Path::new(".")
+                    ))
+                ),
             },
             TransferState::Failed(e) => {
                 let mut c = e.chars();
-                c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+                c.next()
+                    .map(|f| f.to_uppercase().chain(c).collect())
+                    .unwrap_or_default()
             }
         }
     }
@@ -138,7 +146,11 @@ impl Model {
     pub fn apply(&mut self, ev: Event) -> Option<Hint> {
         match ev {
             Event::DeviceFound(d) => {
-                match self.devices.iter_mut().find(|x| x.endpoint_id == d.endpoint_id) {
+                match self
+                    .devices
+                    .iter_mut()
+                    .find(|x| x.endpoint_id == d.endpoint_id)
+                {
                     Some(x) => *x = d,
                     None => self.devices.push(d),
                 }
@@ -185,10 +197,16 @@ impl Model {
                 } else {
                     t.state = TransferState::Done;
                 }
-                Some(Hint::SendDone { peer: t.peer.clone(), error })
+                Some(Hint::SendDone {
+                    peer: t.peer.clone(),
+                    error,
+                })
             }
             Event::Receive(ev) => self.apply_receive(ev),
-            Event::Request { request, auto_accepted } => {
+            Event::Request {
+                request,
+                auto_accepted,
+            } => {
                 self.transfers.insert(
                     0,
                     Transfer {
@@ -198,7 +216,11 @@ impl Model {
                         pin: Some(request.pin.clone()),
                         done: 0,
                         total: request.total_size,
-                        state: if auto_accepted { TransferState::Transferring } else { TransferState::WaitingForUs },
+                        state: if auto_accepted {
+                            TransferState::Transferring
+                        } else {
+                            TransferState::WaitingForUs
+                        },
                         saved: vec![],
                         text: None,
                     },
@@ -218,7 +240,11 @@ impl Model {
             ReceiveEvent::Listening { .. } => None,
             // The backend turns requests into `Event::Request`.
             ReceiveEvent::Request(_) => None,
-            ReceiveEvent::Progress { id, received, total } => {
+            ReceiveEvent::Progress {
+                id,
+                received,
+                total,
+            } => {
                 let t = self.transfer_mut(TransferKey::In(id))?;
                 t.state = TransferState::Transferring;
                 t.done = received;
@@ -246,13 +272,18 @@ impl Model {
 /// Short description of an outgoing payload, e.g. "photo.jpg" or "3 items".
 pub fn describe_payload(p: &quickie_core::Payload) -> String {
     match p {
-        quickie_core::Payload::Files(f) if f.len() == 1 => {
-            f[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "1 item".into())
-        }
+        quickie_core::Payload::Files(f) if f.len() == 1 => f[0]
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "1 item".into()),
         quickie_core::Payload::Files(f) => format!("{} items", f.len()),
         quickie_core::Payload::Text(t) => {
             let s: String = t.chars().take(32).collect();
-            if t.chars().count() > 32 { format!("“{s}…”") } else { format!("“{s}”") }
+            if t.chars().count() > 32 {
+                format!("“{s}…”")
+            } else {
+                format!("“{s}”")
+            }
         }
         quickie_core::Payload::Url(u) => u.clone(),
     }
