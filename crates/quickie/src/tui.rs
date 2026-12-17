@@ -422,6 +422,11 @@ impl App {
                 self.settings.auto_accept = !self.settings.auto_accept;
                 self.apply_settings();
             }
+            // The TUI keeps the terminal's colors; this is the GUI's setting.
+            KeyCode::Char('t') => {
+                self.settings.theme = self.settings.theme.next();
+                self.apply_settings();
+            }
             KeyCode::Char(c @ '3'..='9') => {
                 let parts = Self::integration_parts();
                 if let Some(&part) = parts.get((c as u8 - b'3') as usize) {
@@ -692,7 +697,7 @@ fn draw_settings(f: &mut Frame, app: &App) {
         .flex(Flex::Center)
         .areas(f.area());
     let parts = App::integration_parts();
-    let [area] = Layout::vertical([Constraint::Length(13 + parts.len() as u16)])
+    let [area] = Layout::vertical([Constraint::Length(14 + parts.len() as u16)])
         .flex(Flex::Center)
         .areas(area);
     f.render_widget(Clear, area);
@@ -742,6 +747,12 @@ fn draw_settings(f: &mut Frame, app: &App) {
             Span::raw(" "),
             check(s.auto_accept),
             Span::raw(" Accept automatically"),
+        ]),
+        Line::from(vec![
+            key("t"),
+            Span::raw(" GUI theme        "),
+            Span::raw(s.theme.label()).bold(),
+            Span::raw("  (system · light · dark)").dim(),
         ]),
         Line::default(),
         Line::from("Desktop integration").bold(),

@@ -24,9 +24,7 @@ struct QuickieTray {
 
 static ICON: LazyLock<Vec<ksni::Icon>> = LazyLock::new(|| {
     let decode = || -> Option<ksni::Icon> {
-        let decoder = png::Decoder::new(std::io::Cursor::new(
-            &include_bytes!("../../../assets/quickie-64.png")[..],
-        ));
+        let decoder = png::Decoder::new(std::io::Cursor::new(crate::integrate::ICON_PNG_64));
         let mut reader = decoder.read_info().ok()?;
         let mut buf = vec![0; reader.output_buffer_size()?];
         let info = reader.next_frame(&mut buf).ok()?;
@@ -77,7 +75,7 @@ impl QuickieTray {
 
 impl ksni::Tray for QuickieTray {
     fn id(&self) -> String {
-        "quickie".into()
+        crate::integrate::APP_ID.into()
     }
 
     fn title(&self) -> String {
@@ -86,7 +84,7 @@ impl ksni::Tray for QuickieTray {
 
     fn icon_name(&self) -> String {
         // Themed icon when installed (packages / `quickie integrate`), pixmap otherwise.
-        "quickie".into()
+        crate::integrate::APP_ID.into()
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
@@ -134,7 +132,7 @@ impl ksni::Tray for QuickieTray {
             .into(),
             StandardItem {
                 label: "Open Quickie".into(),
-                icon_name: "quickie".into(),
+                icon_name: crate::integrate::APP_ID.into(),
                 activate: Box::new(|this: &mut Self| this.open_window(&[])),
                 ..Default::default()
             }

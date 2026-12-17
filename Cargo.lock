@@ -6439,10 +6439,12 @@ name = "quickie"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ashpd 0.13.13",
  "clap",
  "clap_complete",
  "dirs 6.0.0",
  "gpui-kit",
+ "image",
  "indicatif",
  "ksni",
  "notify-rust",

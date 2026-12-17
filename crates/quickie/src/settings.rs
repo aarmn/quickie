@@ -20,6 +20,51 @@ pub struct Settings {
     pub auto_accept: bool,
     /// TCP port for receiving; 0 picks a free one.
     pub port: u16,
+    /// GUI color scheme.
+    pub theme: ThemePref,
+}
+
+/// GUI color scheme: follow the desktop's light/dark preference or force one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePref {
+    /// Follow the desktop (and its live changes).
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+// Used by the GUI and TUI; the CLI only parses and stores the value.
+#[cfg_attr(not(all(feature = "gui", feature = "tui")), allow(dead_code))]
+impl ThemePref {
+    pub const ALL: [ThemePref; 3] = [ThemePref::System, ThemePref::Light, ThemePref::Dark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemePref::System => "System",
+            ThemePref::Light => "Light",
+            ThemePref::Dark => "Dark",
+        }
+    }
+
+    /// The next choice, for UIs that cycle through them.
+    pub fn next(self) -> Self {
+        match self {
+            ThemePref::System => ThemePref::Light,
+            ThemePref::Light => ThemePref::Dark,
+            ThemePref::Dark => ThemePref::System,
+        }
+    }
+
+    /// Whether to draw dark, given whether the desktop prefers dark.
+    pub fn is_dark(self, system_dark: bool) -> bool {
+        match self {
+            ThemePref::System => system_dark,
+            ThemePref::Light => false,
+            ThemePref::Dark => true,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -31,6 +76,7 @@ impl Default for Settings {
             receive_on_start: true,
             auto_accept: false,
             port: 0,
+            theme: ThemePref::System,
         }
     }
 }
@@ -85,5 +131,37 @@ impl Settings {
             name: self.device_name.clone(),
             device_type: DeviceType::Laptop,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_is_optional_and_lowercase() {
+        // Files written before the setting existed still load, with the default.
+        let old = r#"{"device_name":"x","endpoint_id":"ABCD","port":0}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(s.theme, ThemePref::System);
+        assert_eq!(s.device_name, "x");
+
+        let s: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(s.theme, ThemePref::Dark);
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["theme"], "dark");
+    }
+
+    #[test]
+    fn theme_cycle_and_resolution() {
+        let mut t = ThemePref::System;
+        for _ in 0..ThemePref::ALL.len() {
+            t = t.next();
+        }
+        assert_eq!(t, ThemePref::System);
+        assert!(ThemePref::System.is_dark(true));
+        assert!(!ThemePref::System.is_dark(false));
+        assert!(ThemePref::Dark.is_dark(false));
+        assert!(!ThemePref::Light.is_dark(true));
     }
 }

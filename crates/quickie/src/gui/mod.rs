@@ -3,7 +3,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -23,7 +24,7 @@ use quickie_core::{
 
 use crate::backend::{Backend, Command, Event};
 use crate::model::{Hint, Model, Transfer, TransferKey, TransferState, describe_payload};
-use crate::settings::Settings;
+use crate::settings::{Settings, ThemePref};
 
 mod settings_page;
 
@@ -94,6 +95,92 @@ impl AssetSource for AppAssets {
 struct Runtime(#[allow(dead_code)] tokio::runtime::Runtime);
 impl Global for Runtime {}
 
+/// The desktop's light/dark preference, read at start-up.
+///
+/// GPUI reads it from the XDG settings portal too, but asynchronously: until
+/// that reply arrives every window reports a light appearance. Syncing the
+/// theme once when the window opened therefore gave light or dark depending on
+/// which came first. This starts its own read before GPUI starts up and waits
+/// (briefly) for it when the window opens, so the first frame is right; live
+/// changes, and a reply slower than the wait, arrive through
+/// `observe_window_appearance`.
+struct SystemAppearance {
+    reply: std::sync::mpsc::Receiver<Option<bool>>,
+    deadline: Instant,
+}
+
+impl SystemAppearance {
+    /// Longest the window waits for the portal (it normally answers in a few ms).
+    const WAIT: Duration = Duration::from_millis(500);
+
+    fn query(rt: &tokio::runtime::Runtime) -> Self {
+        let (tx, reply) = std::sync::mpsc::channel();
+        rt.spawn(async move {
+            let _ = tx.send(portal_prefers_dark().await);
+        });
+        Self {
+            reply,
+            deadline: Instant::now() + Self::WAIT,
+        }
+    }
+
+    /// Whether the desktop prefers dark; `None` if unknown or not answered in time.
+    fn wait(self) -> Option<bool> {
+        self.reply
+            .recv_timeout(self.deadline.saturating_duration_since(Instant::now()))
+            .ok()
+            .flatten()
+    }
+}
+
+/// `org.freedesktop.appearance color-scheme` from the settings portal.
+#[cfg(target_os = "linux")]
+async fn portal_prefers_dark() -> Option<bool> {
+    use ashpd::desktop::settings::{ColorScheme, Settings};
+    // A private connection, not ashpd's shared one: zbus binds a connection to
+    // the runtime it was created on (tokio here), and GPUI uses the shared one
+    // from its own, non-tokio threads.
+    let connection = ashpd::zbus::Connection::session().await.ok()?;
+    let settings = Settings::with_connection(connection).await.ok()?;
+    let scheme = settings.color_scheme().await.ok()?;
+    Some(scheme == ColorScheme::PreferDark)
+}
+
+/// Elsewhere GPUI's appearance is known synchronously.
+#[cfg(not(target_os = "linux"))]
+async fn portal_prefers_dark() -> Option<bool> {
+    None
+}
+
+fn appearance_is_dark(appearance: WindowAppearance) -> bool {
+    matches!(
+        appearance,
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    )
+}
+
+/// Switch the theme to what `pref` and the desktop's preference ask for.
+fn apply_theme(pref: ThemePref, system_dark: bool, window: &mut Window, cx: &mut App) {
+    let dark = pref.is_dark(system_dark);
+    if cx.theme().is_dark() != dark {
+        let mode = if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        };
+        Theme::change(mode, Some(window), cx);
+    }
+}
+
+/// The logo as the window icon. Only X11 reads it; Wayland compositors use the
+/// icon of the desktop file named after the app id.
+fn window_icon() -> Option<Arc<image::RgbaImage>> {
+    image::load_from_memory_with_format(crate::integrate::ICON_PNG_64, image::ImageFormat::Png)
+        .map(|img| Arc::new(img.into_rgba8()))
+        .inspect_err(|e| tracing::warn!("window icon: {e}"))
+        .ok()
+}
+
 pub fn run(
     rt: tokio::runtime::Runtime,
     settings: Settings,
@@ -102,6 +189,7 @@ pub fn run(
     open_settings: bool,
 ) {
     let handle = rt.handle().clone();
+    let system_appearance = SystemAppearance::query(&rt);
     gpui_kit::application()
         .with_assets(AppAssets)
         .run(move |cx| {
@@ -123,14 +211,30 @@ pub fn run(
                     }),
                     ..Default::default()
                 }),
-                app_id: Some("quickie".into()),
+                // Same for every window (main, tray-opened, Dolphin "send"):
+                // it's how the taskbar finds quickie.desktop and its icon.
+                app_id: Some(crate::integrate::APP_ID.into()),
+                icon: window_icon(),
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, move |window, cx| {
-                Theme::sync_system_appearance(Some(window), cx);
+                let portal = system_appearance.wait();
+                tracing::debug!(
+                    "desktop prefers dark: {portal:?}; window appearance: {:?}; theme: {:?}",
+                    window.appearance(),
+                    settings.theme
+                );
+                let system_dark = portal.unwrap_or_else(|| appearance_is_dark(window.appearance()));
                 cx.new(|cx| {
-                    let mut view =
-                        QuickieView::new(window, cx, &handle, settings, initial, send_mode);
+                    let mut view = QuickieView::new(
+                        window,
+                        cx,
+                        &handle,
+                        settings,
+                        initial,
+                        send_mode,
+                        system_dark,
+                    );
                     if open_settings {
                         view.page = Page::Settings;
                     }
@@ -174,6 +278,10 @@ pub struct QuickieView {
     integration_busy: Option<crate::integrate::Part>,
     /// Outcome of the last integration change: (ok, message).
     integration_result: Option<(bool, String)>,
+    /// The desktop prefers a dark appearance (followed when the theme setting is "system").
+    system_dark: bool,
+    /// The window appearance GPUI last reported (see `observe_window_appearance` below).
+    gpui_appearance: WindowAppearance,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -186,7 +294,25 @@ impl QuickieView {
         settings: Settings,
         initial: Vec<PathBuf>,
         send_mode: bool,
+        system_dark: bool,
     ) -> Self {
+        apply_theme(settings.theme, system_dark, window, cx);
+        // Follow the desktop's light/dark switches. GPUI also calls this on
+        // decoration and configure events, when its appearance may still be
+        // the light default from before the portal answered; only an actual
+        // change of what it reports is news.
+        let gpui_appearance = window.appearance();
+        let sub_appearance = cx.observe_window_appearance(window, |this, window, cx| {
+            let appearance = window.appearance();
+            if appearance == this.gpui_appearance {
+                return;
+            }
+            this.gpui_appearance = appearance;
+            this.system_dark = appearance_is_dark(appearance);
+            tracing::debug!("desktop appearance changed: dark = {}", this.system_dark);
+            apply_theme(this.settings.theme, this.system_dark, window, cx);
+        });
+
         let (backend, mut events) = Backend::start(rt, &settings);
         if settings.receive_on_start && !send_mode {
             backend.command(Command::SetReceiving(true));
@@ -257,8 +383,10 @@ impl QuickieView {
             addr_input,
             integration_busy: None,
             integration_result: None,
+            system_dark,
+            gpui_appearance,
             _tasks: vec![pump],
-            _subscriptions: vec![sub, sub_name, sub_port, sub_addr],
+            _subscriptions: vec![sub, sub_name, sub_port, sub_addr, sub_appearance],
         }
     }
 
@@ -299,6 +427,21 @@ impl QuickieView {
             }
         })
         .detach();
+    }
+
+    /// Header button: flip between light and dark. Landing on what the desktop
+    /// prefers means "follow the system" again, so it never pins the system's
+    /// own choice; the settings page can force either.
+    fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dark = !cx.theme().is_dark();
+        let pref = if dark == self.system_dark {
+            ThemePref::System
+        } else if dark {
+            ThemePref::Dark
+        } else {
+            ThemePref::Light
+        };
+        self.set_theme(pref, window, cx);
     }
 
     fn has_payload(&self) -> bool {
@@ -571,15 +714,12 @@ impl QuickieView {
                     } else {
                         IconName::Moon
                     })
-                    .tooltip("Toggle dark mode")
-                    .on_click(move |_, window, cx| {
-                        let mode = if is_dark {
-                            ThemeMode::Light
-                        } else {
-                            ThemeMode::Dark
-                        };
-                        Theme::change(mode, Some(window), cx);
-                    }),
+                    .tooltip(if is_dark {
+                        "Switch to light theme"
+                    } else {
+                        "Switch to dark theme"
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_theme(window, cx))),
             )
             .map(|this| {
                 let _ = window;

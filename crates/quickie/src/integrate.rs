@@ -5,13 +5,22 @@
 //! Everything installs into per-user XDG locations; distro packages ship the
 //! same files system-wide instead (see `packaging/`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand, ValueEnum};
 use clap_complete::Shell;
 
+/// The app's identity on the desktop: the Wayland `app_id` / X11 `WM_CLASS` of
+/// every Quickie window (main, tray-opened and Dolphin "send"), the launcher's
+/// desktop file id (`quickie.desktop`) and the themed icon name. Taskbars find
+/// a window's icon by matching its app id to a desktop file of the same name
+/// and reading its `Icon=`, so all of these must stay equal.
+pub const APP_ID: &str = "quickie";
+
 pub const ICON_SVG: &str = include_str!("../../../assets/quickie.svg");
+/// 64×64 raster of the logo: tray pixmap, X11 window icon and hicolor fallback.
+pub const ICON_PNG_64: &[u8] = include_bytes!("../../../assets/quickie-64.png");
 
 #[derive(Subcommand, Clone, Copy, Debug)]
 pub enum IntegrateCmd {
@@ -148,14 +157,14 @@ Actions=quickieSend;
 X-KDE-ServiceTypes=KonqPopupMenu/Plugin
 X-KDE-Priority=TopLevel
 X-KDE-StartupNotify=false
-Icon=quickie
+Icon={APP_ID}
 
 [Desktop Action quickieSend]
 Name=Send with Quick Share
 Name[de]=Mit Quick Share senden
 Name[fr]=Envoyer avec Quick Share
 Name[es]=Enviar con Quick Share
-Icon=quickie
+Icon={APP_ID}
 Exec={exe} gui --send %F
 "
     )
@@ -169,11 +178,11 @@ Name=Quickie
 GenericName=Quick Share
 Comment=Send and receive files with nearby Android phones and computers
 Exec={exe} gui %F
-Icon=quickie
+Icon={APP_ID}
 Terminal=false
 Categories=Network;FileTransfer;Utility;
 Keywords=quick share;nearby share;android;send;airdrop;
-StartupWMClass=quickie
+StartupWMClass={APP_ID}
 "
     )
 }
@@ -185,7 +194,7 @@ Type=Application
 Name=Quickie (tray)
 Comment=Quick Share receiver in the system tray
 Exec={exe} tray
-Icon=quickie
+Icon={APP_ID}
 Terminal=false
 X-GNOME-Autostart-enabled=true
 X-KDE-autostart-after=panel
@@ -308,6 +317,28 @@ fn run_claude(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The logo in the per-user hicolor icon theme, where `Icon=quickie` finds it.
+fn icon_targets(data: &Path) -> Vec<Target> {
+    let apps = |size: &str, ext: &str| {
+        data.join("icons/hicolor")
+            .join(size)
+            .join("apps")
+            .join(format!("{APP_ID}.{ext}"))
+    };
+    vec![
+        Target {
+            path: apps("scalable", "svg"),
+            contents: ICON_SVG.into(),
+            executable: false,
+        },
+        Target {
+            path: apps("64x64", "png"),
+            contents: ICON_PNG_64.into(),
+            executable: false,
+        },
+    ]
+}
+
 fn targets(part: Part) -> Result<Vec<Target>> {
     let exe = quote(&exe()?);
     let data = dirs::data_dir().context("no XDG data directory")?;
@@ -320,7 +351,7 @@ fn targets(part: Part) -> Result<Vec<Target>> {
     Ok(match part {
         // KF6 location, plus the KF5 one for older Plasma. KF ≥ 5.85 ignores
         // non-executable user service menus.
-        Part::Dolphin => vec![
+        Part::Dolphin => [
             t(
                 data.join("kio/servicemenus/quickie-send.desktop"),
                 service_menu(&exe).into(),
@@ -331,24 +362,19 @@ fn targets(part: Part) -> Result<Vec<Target>> {
                 service_menu(&exe).into(),
                 true,
             ),
-            t(
-                data.join("icons/hicolor/scalable/apps/quickie.svg"),
-                ICON_SVG.into(),
-                false,
-            ),
-        ],
-        Part::Launcher => vec![
-            t(
-                data.join("applications/quickie.desktop"),
-                launcher(&exe).into(),
-                false,
-            ),
-            t(
-                data.join("icons/hicolor/scalable/apps/quickie.svg"),
-                ICON_SVG.into(),
-                false,
-            ),
-        ],
+        ]
+        .into_iter()
+        .chain(icon_targets(&data))
+        .collect(),
+        // The file name is the desktop file id the window's app id maps to.
+        Part::Launcher => [t(
+            data.join("applications").join(format!("{APP_ID}.desktop")),
+            launcher(&exe).into(),
+            false,
+        )]
+        .into_iter()
+        .chain(icon_targets(&data))
+        .collect(),
         Part::Completions => vec![
             t(
                 data.join("bash-completion/completions/quickie"),
@@ -366,18 +392,14 @@ fn targets(part: Part) -> Result<Vec<Target>> {
                 false,
             ),
         ],
-        Part::Tray => vec![
-            t(
-                config.join("autostart/quickie-tray.desktop"),
-                tray_autostart(&exe).into(),
-                false,
-            ),
-            t(
-                data.join("icons/hicolor/scalable/apps/quickie.svg"),
-                ICON_SVG.into(),
-                false,
-            ),
-        ],
+        Part::Tray => [t(
+            config.join("autostart/quickie-tray.desktop"),
+            tray_autostart(&exe).into(),
+            false,
+        )]
+        .into_iter()
+        .chain(icon_targets(&data))
+        .collect(),
         Part::Service => vec![t(
             config.join("systemd/user/quickie-receiver.service"),
             systemd_unit(&exe).into(),
@@ -395,6 +417,47 @@ fn run_quiet(cmd: &str, args: &[&str]) -> bool {
         .stderr(std::process::Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
+}
+
+/// Make running desktop processes see a newly installed icon. Long-running
+/// KDE processes (plasmashell, KWin, Dolphin) build their icon theme from the
+/// directories that existed when they started, so an icon in a new
+/// `hicolor/scalable/apps` would otherwise show as a blank "unknown" document
+/// in the taskbar until the next login.
+fn refresh_icons() {
+    let Some(hicolor) = dirs::data_dir().map(|d| d.join("icons/hicolor")) else {
+        return;
+    };
+    // GTK rescans a theme when its directory's mtime changes.
+    if let Ok(dir) = std::fs::File::open(&hicolor) {
+        let _ = dir.set_modified(std::time::SystemTime::now());
+    }
+    let _ = run_quiet(
+        "gtk-update-icon-cache",
+        &["-q", &hicolor.display().to_string()],
+    );
+    // What KDE sends when the icon theme changes: every KIconLoader reloads.
+    let _ = run_quiet(
+        "dbus-send",
+        &[
+            "--session",
+            "--type=signal",
+            "/KIconLoader",
+            "org.kde.KIconLoader.iconChanged",
+            "int32:0",
+        ],
+    ) || run_quiet(
+        "gdbus",
+        &[
+            "emit",
+            "--session",
+            "--object-path",
+            "/KIconLoader",
+            "--signal",
+            "org.kde.KIconLoader.iconChanged",
+            "0",
+        ],
+    );
 }
 
 /// Install one integration; returns human-readable progress lines.
@@ -430,6 +493,9 @@ pub fn install(part: Part) -> Result<Vec<String>> {
         }
         log.push(format!("✔ {}", crate::util::tilde(&t.path)));
     }
+    if matches!(part, Part::Dolphin | Part::Launcher | Part::Tray) {
+        refresh_icons();
+    }
     match part {
         Part::Dolphin | Part::Launcher => {
             // Not strictly needed (Plasma rescans), but makes changes show up immediately.
@@ -438,10 +504,6 @@ pub fn install(part: Part) -> Result<Vec<String>> {
                 let _ = run_quiet(
                     "update-desktop-database",
                     &[&d.join("applications").display().to_string()],
-                );
-                let _ = run_quiet(
-                    "gtk-update-icon-cache",
-                    &["-q", &d.join("icons/hicolor").display().to_string()],
                 );
             }
         }
@@ -500,9 +562,10 @@ pub fn remove(part: Part) -> Result<Vec<String>> {
             &["--user", "disable", "--now", "quickie-receiver.service"],
         );
     }
-    // Keep the shared icon while another part still uses it.
+    // Keep the shared icons while another part still uses them.
+    let icons = dirs::data_dir().map(|d| d.join("icons"));
     let icon_shared = |p: &PathBuf| {
-        p.extension().is_some_and(|e| e == "svg")
+        icons.as_ref().is_some_and(|i| p.starts_with(i))
             && [Part::Dolphin, Part::Launcher, Part::Tray]
                 .iter()
                 .any(|o| *o != part && is_installed(*o))
@@ -592,6 +655,36 @@ pub fn run(cmd: IntegrateCmd) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The system-wide files in `packaging/linux/` are what the per-user
+    /// integration writes for a binary on `$PATH`.
+    #[test]
+    fn packaged_desktop_files_match() {
+        assert_eq!(
+            launcher("quickie"),
+            include_str!("../../../packaging/linux/quickie.desktop")
+        );
+        assert_eq!(
+            service_menu("quickie"),
+            include_str!("../../../packaging/linux/quickie-send.desktop")
+        );
+    }
+
+    /// Taskbars map the window's app id to `<app id>.desktop` and use its
+    /// `Icon=`; on X11 `StartupWMClass` matches `WM_CLASS` (also the app id).
+    #[test]
+    fn launcher_matches_app_id() {
+        let entry = launcher("/usr/bin/quickie");
+        assert!(entry.contains(&format!("\nIcon={APP_ID}\n")));
+        assert!(entry.contains(&format!("\nStartupWMClass={APP_ID}\n")));
+        let data = Path::new("/data");
+        let icons: Vec<_> = icon_targets(data).into_iter().map(|t| t.path).collect();
+        assert!(icons.contains(&data.join(format!("icons/hicolor/scalable/apps/{APP_ID}.svg"))));
+        assert!(icons.contains(&data.join(format!("icons/hicolor/64x64/apps/{APP_ID}.png"))));
+        let png = &ICON_PNG_64[..24];
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 64);
+    }
 
     #[test]
     fn exec_quoting() {

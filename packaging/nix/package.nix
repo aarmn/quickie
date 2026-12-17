@@ -35,6 +35,7 @@ rustPlatform.buildRustPackage {
     install -Dm644 packaging/linux/quickie.desktop -t $out/share/applications
     install -Dm644 packaging/linux/quickie-send.desktop -t $out/share/kio/servicemenus
     install -Dm644 assets/quickie.svg -t $out/share/icons/hicolor/scalable/apps
+    install -Dm644 assets/quickie-64.png $out/share/icons/hicolor/64x64/apps/quickie.png
     install -Dm644 packaging/linux/quickie-receiver.service -t $out/lib/systemd/user
     substituteInPlace $out/lib/systemd/user/quickie-receiver.service --replace-fail /usr/bin/quickie $out/bin/quickie
 

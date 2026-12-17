@@ -11,13 +11,14 @@ stage="dist/${name}"
 cargo build --release --locked -p quickie --target "$target"
 bin="target/${target}/release/quickie"
 
-rm -rf "$stage" && mkdir -p "$stage"/{completions,share/applications,share/kio/servicemenus,share/icons/hicolor/scalable/apps,share/systemd/user}
+rm -rf "$stage" && mkdir -p "$stage"/{completions,share/applications,share/kio/servicemenus,share/icons/hicolor/{scalable,64x64}/apps,share/systemd/user}
 install -m755 "$bin" "$stage/quickie"
 install -m644 README.md LICENSE-MIT LICENSE-APACHE "$stage/"
 install -m644 packaging/linux/quickie.desktop "$stage/share/applications/"
 install -m644 packaging/linux/quickie-send.desktop "$stage/share/kio/servicemenus/"
 install -m644 packaging/linux/quickie-receiver.service "$stage/share/systemd/user/"
 install -m644 assets/quickie.svg "$stage/share/icons/hicolor/scalable/apps/"
+install -m644 assets/quickie-64.png "$stage/share/icons/hicolor/64x64/apps/quickie.png"
 "$bin" completions bash > "$stage/completions/quickie.bash"
 "$bin" completions zsh > "$stage/completions/_quickie"
 "$bin" completions fish > "$stage/completions/quickie.fish"

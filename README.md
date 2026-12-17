@@ -76,6 +76,7 @@ quickie receive --notify                  # prompt with desktop notifications
 quickie receive --yes --dir ~/Inbox       # accept everything
 quickie config --set-name "My Laptop"     # settings: ~/.config/quickie/settings.json
 quickie config --auto-accept true --port 40123
+quickie config --theme dark               # GUI theme: system (default, follows the desktop), light, dark
 quickie completions fish | source         # shell completions (bash, zsh, fish, …)
 quickie mcp                               # MCP server on stdin/stdout for AI agents
 ```

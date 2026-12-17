@@ -132,6 +132,9 @@ enum Cmd {
         /// TCP port for receiving (0 = any free port).
         #[arg(long)]
         port: Option<u16>,
+        /// GUI color scheme: follow the system's light/dark preference, or force one.
+        #[arg(long, value_enum)]
+        theme: Option<settings::ThemePref>,
     },
     /// Install or remove desktop integration (Dolphin menu, launcher, completions, service).
     #[command(arg_required_else_help = true)]
@@ -261,12 +264,14 @@ fn main() -> Result<()> {
             receive_on_start,
             auto_accept,
             port,
+            theme,
         } => {
             let changed = set_name.is_some()
                 || set_download_dir.is_some()
                 || receive_on_start.is_some()
                 || auto_accept.is_some()
-                || port.is_some();
+                || port.is_some()
+                || theme.is_some();
             if let Some(a) = auto_accept {
                 settings.auto_accept = a;
             }
@@ -281,6 +286,9 @@ fn main() -> Result<()> {
             }
             if let Some(r) = receive_on_start {
                 settings.receive_on_start = r;
+            }
+            if let Some(t) = theme {
+                settings.theme = t;
             }
             if changed {
                 settings.save()?;

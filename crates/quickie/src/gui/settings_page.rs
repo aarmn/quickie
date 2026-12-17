@@ -1,8 +1,10 @@
-//! Settings page: identity, receiving behaviour and desktop integration.
-//! Mirrors `quickie config …` and `quickie integrate …` on the command line.
+//! Settings page: identity, receiving behaviour, appearance and desktop
+//! integration. Mirrors `quickie config …` and `quickie integrate …` on the
+//! command line.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::base::Selectable as _;
+use gpui_kit::component::button::{Button, ButtonGroup};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
@@ -15,6 +17,7 @@ use gpui_kit::*;
 use super::QuickieView;
 use crate::backend::Command;
 use crate::integrate::{self, Part};
+use crate::settings::ThemePref;
 
 impl QuickieView {
     fn apply_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -52,6 +55,18 @@ impl QuickieView {
         self.settings.port = port;
         self.apply_settings(window, cx);
         window.push_notification(Notification::success("Saved"), cx);
+    }
+
+    /// Set, apply and save the theme (same as `quickie config --theme`).
+    pub(super) fn set_theme(
+        &mut self,
+        pref: ThemePref,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.theme = pref;
+        super::apply_theme(pref, self.system_dark, window, cx);
+        self.apply_settings(window, cx);
     }
 
     fn pick_download_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -190,6 +205,32 @@ impl QuickieView {
                     .into_any_element(),
             ));
 
+        // --- Appearance ---
+        let current = self.settings.theme;
+        let appearance = card().child(row(
+            IconName::Sun,
+            "Theme",
+            if current == ThemePref::System {
+                "Follows your desktop's light/dark setting".into()
+            } else {
+                format!("Always {}", current.label().to_lowercase())
+            },
+            ButtonGroup::new("theme-pref")
+                .outline()
+                .small()
+                .children(ThemePref::ALL.map(|pref| {
+                    Button::new(SharedString::from(format!("theme-{}", pref.label())))
+                        .label(pref.label())
+                        .selected(pref == current)
+                }))
+                .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
+                    if let Some(&pref) = clicked.first().and_then(|&i| ThemePref::ALL.get(i)) {
+                        this.set_theme(pref, window, cx);
+                    }
+                }))
+                .into_any_element(),
+        ));
+
         // --- Desktop integration ---
         let mut integration = card();
         for part in Part::ALL.into_iter().filter(|p| p.available()) {
@@ -240,6 +281,9 @@ impl QuickieView {
             .child(div().h_2())
             .child(title("Receiving"))
             .child(receiving)
+            .child(div().h_2())
+            .child(title("Appearance"))
+            .child(appearance)
             .child(div().h_2())
             .child(title("Desktop integration"))
             .child(integration)

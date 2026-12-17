@@ -8,7 +8,7 @@ repository.workspace = true
 
 [features]
 default = ["gui", "tui", "ble", "tray"]
-gui = ["dep:gpui-kit"]
+gui = ["dep:gpui-kit", "dep:image", "dep:ashpd"]
 tui = ["dep:ratatui"]
 # System tray (StatusNotifierItem; Linux only, ignored elsewhere).
 tray = ["dep:ksni", "dep:png"]
@@ -31,8 +31,12 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ratatui = { version = "0.30", optional = true }
 
 gpui-kit = { version = "1", optional = true }
+# Same version GPUI uses: decodes the logo for the X11 window icon.
+image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 notify-rust = "4"
 ksni = { version = "0.3", optional = true, default-features = false, features = ["tokio"] }
 png = { version = "0.18", optional = true }
+# Same version GPUI uses: reads the desktop's light/dark preference at GUI start-up.
+ashpd = { version = "0.13", optional = true, default-features = false, features = ["settings", "async-io"] }
