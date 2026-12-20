@@ -1,5 +1,49 @@
 # TODO
 
+## Incident 2026-12-20: phone not discovered (send did nothing)
+
+Symptoms: `quickie discover` and the TUI only listed this computer. Sending did
+nothing, closing the GUI quit instead of going to the tray, and the BLE wake-up
+didn't make the phone appear. It had worked the day before. The files were moved
+over USB in the end.
+
+What we found:
+- **Bluetooth was rfkill soft-blocked** (adapter `off-blocked`), probably from
+  airplane mode or an Fn key. The BLE wake-up only printed a WARN and discovery
+  carried on silently. Fix: `rfkill unblock bluetooth && bluetoothctl power on`.
+- **Integrations pointed at a release build output.** The tray autostart and
+  `quickie-receiver.service` ran `dist/quickie-v0.1.0-…/quickie`. `dist/` is
+  overwritten by `package-release.sh`. The tray wasn't running, so closing the
+  GUI quit the app. Fix: `quickie integrate tray` / `service` from
+  `~/.local/bin/quickie`.
+- **Two receivers at once:** the tray and `quickie-receiver.service`, with the
+  same endpoint id.
+- **Not the cause:** the Throne VPN TUN (`throne-tun`). LAN and 224.0.0.251 route
+  via `wlan0`; the TUN policy table only covers public ranges. Also not ufw: Arch's
+  `before.rules` accept mDNS (224.0.0.251 / ff02::fb :5353). Also not the router:
+  `avahi-browse -art` saw other hosts' mDNS (a MacBook's AirPlay) on `wlan0`.
+- **Root cause, phone side:** `avahi-browse -rt _FC9F5ED42C8A._tcp` showed no
+  Quick Share advertisement from the phone, only our own (`I1JMTm…` = endpoint
+  `RLNo`). The phone was on the Wi-Fi but not advertising.
+- Receiving needs an inbound TCP port. `port: 0` (random) plus ufw's default deny
+  means phone→PC can't connect. Set a fixed `quickie config --port` and allow it
+  in ufw for the LAN.
+
+Follow-ups for quickie:
+- [ ] `quickie doctor`: check rfkill/BlueZ power, integration paths (warn on
+      paths under `dist/` or `target/`), duplicate receivers, port 0 with an
+      active firewall, and do an mDNS self-check against other `_FC9F5ED42C8A._tcp`
+      advertisers.
+- [ ] `discover`: when only our own endpoint is found, print hints (phone
+      visibility Everyone + screen on, phone Bluetooth/Location on, rfkill state).
+      Hide our own endpoint by default.
+- [ ] `integrate`: refuse, or warn, when the current binary lives in `dist/`
+      or `target/`.
+- [ ] Tray and service: don't run both receivers at once (lock file or D-Bus name).
+- [ ] Bluetooth transport (Nearby Connections over BT classic/RFCOMM, then a
+      bandwidth upgrade to Wi-Fi). Research and design first; NearDrop and
+      rquickshare don't implement it.
+
 ## Publish to the AUR (paused)
 
 AUR account registration is currently closed, so `just release` no longer
