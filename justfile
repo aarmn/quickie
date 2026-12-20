@@ -2,10 +2,14 @@
 #
 #   just commit "msg"          fmt + lint + test, commit everything, push
 #   just release 0.1.2 ["msg"] full release: (commit pending work) → bump → tag → push →
-#                              GitHub release → PKGBUILDs → test-build → AUR push
+#                              GitHub release → PKGBUILDs in repo updated
+#
+# AUR publishing is OFF (AUR sign-ups are closed, no account yet; see TODO.md).
+# `aur-test` / `aur-publish` still work on their own; to switch publishing back on,
+# append them to the `release` recipe's dependency list.
 #
 # Every release step is also its own recipe, so a failed release can be resumed
-# from the step that failed (e.g. `just gh-release`, `just aur-publish`).
+# from the step that failed (e.g. `just gh-release`, `just aur-update`).
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 # Arguments reach recipes as $1, $2… so messages with quotes or $ are passed through safely.
@@ -38,8 +42,8 @@ commit msg: _on-main
     git push origin main
 
 # Full release. Pending changes are committed first with "msg" (required if the tree is dirty).
-release new_version msg="": _on-main (_commit-pending msg) (_preflight new_version) check (bump new_version) nix tag-push gh-release aur-update aur-test aur-commit aur-publish
-    @echo "✔ quickie v{{new_version}} released: GitHub, AUR ({{aur_pkgs}})"
+release new_version msg="": _on-main (_commit-pending msg) (_preflight new_version) check (bump new_version) nix tag-push gh-release aur-update aur-commit
+    @echo "✔ quickie v{{new_version}} released on GitHub; PKGBUILDs in packaging/aur/ updated (AUR publishing off)"
 
 # Bump the workspace version, Cargo.lock and version strings in README
 bump new_version:
@@ -95,7 +99,7 @@ gh-release:
         git log --no-merges --format='- %s' ${prev:+$prev..}"v$v" | grep -vE '^- (Release v|AUR: bump)'
         echo
         echo "### Install"
-        echo '- Arch (AUR): `paru -S quickie` or `paru -S quickie-bin`'
+        echo '- Arch: `makepkg -si` in `packaging/aur/quickie` (from source) or `packaging/aur/quickie-bin` (prebuilt)'
         echo '- Prebuilt: `dra download --install --output ~/.local/bin aarmn/quickie`, then `quickie integrate all`'
         echo '- Nix: `nix run github:aarmn/quickie`'
         echo
@@ -186,8 +190,6 @@ _preflight new_version:
     git rev-parse -q --verify "refs/tags/v{{new_version}}" >/dev/null && { echo "✘ tag v{{new_version}} exists"; exit 1; }
     for c in gh makepkg curl; do command -v $c >/dev/null || { echo "✘ missing $c"; exit 1; }; done
     gh auth status >/dev/null 2>&1 || { echo "✘ gh not logged in"; exit 1; }
-    export SSH_AUTH_SOCK=${SSH_AUTH_SOCK:-$XDG_RUNTIME_DIR/ssh-agent.socket}
-    ssh-add -l >/dev/null 2>&1 || echo "⚠ no key in ssh-agent yet; load it (ssh-add -c ~/.ssh/aur) before the AUR step"
     git fetch -q origin main
     [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || [ -n "$(git status --porcelain)" ] || \
       git merge-base --is-ancestor origin/main HEAD || { echo "✘ main is behind origin/main"; exit 1; }

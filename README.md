@@ -29,7 +29,7 @@ It runs on Linux, Windows and macOS, and has extra native integration on Linux:
 
 | How | Command |
 |---|---|
-| Arch (AUR) | `paru -S quickie` (from source) or `paru -S quickie-bin` (prebuilt). See `packaging/aur/` |
+| Arch | `makepkg -si` in `packaging/aur/quickie` (from source) or `packaging/aur/quickie-bin` (prebuilt). Not on the AUR yet |
 | Nix | `nix run github:aarmn/quickie` or `nix profile install github:aarmn/quickie` |
 | Prebuilt (any distro) | `dra download --install --output ~/.local/bin aarmn/quickie` |
 | From source | `cargo install --path crates/quickie` |
