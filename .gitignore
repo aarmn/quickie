@@ -4,3 +4,4 @@ result
 /packaging/aur/*/src/
 /packaging/aur/*/pkg/
 /packaging/aur/*/*.tar.*
+.aur/
