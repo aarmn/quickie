@@ -1,6 +1,6 @@
 pkgbase = quickie-bin
 	pkgdesc = Quick Share (Nearby Share) client with CLI, TUI and GUI, Dolphin menu and tray (prebuilt)
-	pkgver = 0.1.0
+	pkgver = 0.1.1
 	pkgrel = 1
 	url = https://github.com/aarmn/quickie
 	arch = x86_64
@@ -22,7 +22,7 @@ pkgbase = quickie-bin
 	optdepends = dolphin: "Send with Quick Share" context menu
 	provides = quickie
 	conflicts = quickie
-	source_x86_64 = https://github.com/aarmn/quickie/releases/download/v0.1.0/quickie-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
-	sha256sums_x86_64 = 1996890e753bfd48f98ec990224406e662210471f86faf175d4c4de475163141
+	source_x86_64 = https://github.com/aarmn/quickie/releases/download/v0.1.1/quickie-v0.1.1-x86_64-unknown-linux-gnu.tar.gz
+	sha256sums_x86_64 = 5b71c21654dbf8ede8960d22a049248df5386a0d544bd5bac9715efd5fe604f6
 
 pkgname = quickie-bin

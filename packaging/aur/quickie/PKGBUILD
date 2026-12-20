@@ -1,6 +1,6 @@
 # Maintainer: aarmn <https://github.com/aarmn>
 pkgname=quickie
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Quick Share (Nearby Share) client with CLI, TUI and GUI, Dolphin menu and tray"
 arch=('x86_64' 'aarch64')
@@ -15,7 +15,7 @@ optdepends=('bluez: BLE wake-up so Android phones appear faster'
             'xdg-desktop-portal: native file pickers'
             'dolphin: "Send with Quick Share" context menu')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('b0c0c7a36454255307614208edd0b38281de432969ed51dcb03db2919a9243d0')
+sha256sums=('f6650d2164cc21b165f46d72ff24ead46e94804af98fb8239c457fa6ff941de6')
 
 prepare() {
   cd "$pkgname-$pkgver"
